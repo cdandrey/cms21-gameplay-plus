@@ -127,8 +127,6 @@ namespace Cms21GameplayPlus
                 return;
 
             gameScript.StartCoroutine(door.Switch(true));
-            ModLogger.Log("[GarageDoors] Restored " + objectName + " to " +
-                (shouldBeOpen ? "open" : "closed") + ".", Types.LoggingLevels.Debug);
         }
 
         private static bool SetState(ref bool target, bool value)

@@ -6,7 +6,7 @@
   "LOC_SharpEyeAddedToShoppingList": "Added to shopping list",
   "LOC_SharpEyeShowSystems": "Show systems table",
   "LOC_SharpEyeHideSystems": "Hide systems table",
-  "LOC_SharpEyeVehicleProgressTitle": "{0}. <size={2}>[INSPECTED {1}%]</size>",
+  "LOC_SharpEyeVehicleProgressTitle": "{0} [INSPECTED {1}%]",
   "LOC_SharpEyeInspectionUnavailableSkill": "System inspection unavailable. Improve the Sharp Eye skill.",
   "LOC_SharpEyeSkillUnlock1": "Unlocks inspection of the body and interior.",
   "LOC_SharpEyeSkillUnlock2": "Unlocks inspection of simple external systems.",

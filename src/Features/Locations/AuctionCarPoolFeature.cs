@@ -45,8 +45,6 @@ namespace Cms21GameplayPlus
                 if (manager != null) {
                     manager.normalCarsAmountRange = ExpandedAmountRange;
                     manager.salvageCarsAmountRange = ExpandedAmountRange;
-                    ModLogger.Log("[AuctionCarPool] Expanded auction car ranges to 300-450.",
-                        Types.LoggingLevels.Debug);
                     yield break;
                 }
                 yield return new WaitForSecondsRealtime(0.25f);

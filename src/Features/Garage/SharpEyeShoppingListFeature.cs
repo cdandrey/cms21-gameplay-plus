@@ -208,22 +208,8 @@ namespace Cms21GameplayPlus
         private const string InspectionSolidWeightProperty = "_SolidWeight";
         private const string InspectionXrayColorProperty = "_EmissionColor";
         private const float InspectionMissingPartTintAlpha = 0.75f;
-        private const float InspectionSystemListWidth = 216f;
-        private const float InspectionSystemListHeaderHeight = 18f;
-        private const float InspectionSystemListRowHeight = 18f;
-        private const float InspectionSystemListRowGap = 1f;
-        private const float InspectionSystemListNumberWidth = 20f;
-        private const float InspectionSystemListCountWidth = 48f;
-        private const float InspectionSystemListProgressWidth = 32f;
-        private const float InspectionVehicleTitleWidth = 360f;
         private static readonly Color inspectionCompletedMissingSystemColor =
             new Color(0.3f, 0.8f, 1f, 1f);
-        private static readonly Color inspectionSystemListCompletedColor =
-            new Color(0.236f, 0.604f, 0f, 1f);
-        private static readonly Color inspectionSystemListUnavailableColor =
-            new Color(0.45f, 0.45f, 0.45f, 1f);
-        private static readonly Color inspectionSystemListTextColor =
-            new Color(0.9f, 0.9f, 0.9f, 1f);
         private static readonly Color inspectionUnavailableSkillColor =
             new Color(1f, 0.45f, 0f, 1f);
         private const string RotaryEngineBlockPartId = "rot_new_blok_srodek_1";
@@ -291,13 +277,13 @@ namespace Cms21GameplayPlus
         private static Material inspectionSystemsOverlayMissingTintMaterial;
         private static CarLoader inspectionSystemsOverlayLoader;
         private static bool inspectionSystemsOverlayActive;
-        private static UiIntegrationBridge.NativeHintHandle
+        private static NativeUiFactory.FooterHintHandle
             inspectionExamineHint;
-        private static UiIntegrationBridge.NativeHintHandle
+        private static NativeUiFactory.FooterHintHandle
             inspectionSystemResetHint;
-        private static UiIntegrationBridge.NativeHintHandle
+        private static NativeUiFactory.FooterHintHandle
             inspectionVehicleResetHint;
-        private static UiIntegrationBridge.NativeHintHandle
+        private static NativeUiFactory.FooterHintHandle
             inspectionShowSystemsHint;
         private static bool inspectionExamineHintVisible;
         private static bool inspectionSystemResetHintVisible;
@@ -317,12 +303,13 @@ namespace Cms21GameplayPlus
             inspectionOverlayPointerColliderIds = new HashSet<int>();
         private static int inspectionOverlayPointerHitFrame = -1;
         private static Transform inspectionOverlayPointerHitTransform;
-        private static RectTransform inspectionSystemListPanel;
+        private static NativeUiFactory.NativeProgressTableHandle
+            inspectionSystemListPanel;
         private static bool inspectionSystemListVisible;
         private static bool inspectionSystemListDirty = true;
         private static int inspectionSystemListLoaderId = -1;
-        private static RectTransform inspectionVehicleTitlePanel;
-        private static UnityEngine.UI.Text inspectionVehicleTitleText;
+        private static NativeUiFactory.NativeAccentTextPanelHandle
+            inspectionVehicleTitlePanel;
         private static int inspectionVehicleTitleLoaderId = -1;
         private static bool inspectionVehicleTitleDirty = true;
         private static int inspectionVehicleProgressLoaderId = -1;
@@ -2814,8 +2801,9 @@ namespace Cms21GameplayPlus
                 return;
             }
 
-            if (!IsValidUnityObject(inspectionVehicleTitlePanel) ||
-                !IsValidUnityObject(inspectionVehicleTitleText) ||
+            if (inspectionVehicleTitlePanel == null ||
+                !IsValidUnityObject(inspectionVehicleTitlePanel.Rect) ||
+                !IsValidUnityObject(inspectionVehicleTitlePanel.Text) ||
                 inspectionVehicleTitleLoaderId != loaderId) {
                 DestroyInspectionVehicleTitle();
                 if (!BuildInspectionVehicleTitlePanel())
@@ -2824,38 +2812,27 @@ namespace Cms21GameplayPlus
                 inspectionVehicleTitleDirty = true;
             }
 
-            if (!IsValidUnityObject(inspectionVehicleTitleText) ||
+            if (inspectionVehicleTitlePanel == null ||
+                !IsValidUnityObject(inspectionVehicleTitlePanel.Text) ||
                 !inspectionVehicleTitleDirty)
                 return;
+
             int percent = Mathf.RoundToInt(Mathf.Clamp01(
                 (float)inspectionVehicleExaminedCount /
                 inspectionVehicleTotalCount) * 100f);
             string format = GetInspectionHintLabel(
                 "LOC_SharpEyeVehicleProgressTitle");
             string vehicleName = GetInspectionVehicleDisplayName(loader);
-            int progressFontSize = Math.Max(1,
-                inspectionVehicleTitleText.fontSize - 2);
             string value;
             try {
                 value = string.Format(CultureInfo.InvariantCulture, format,
-                    vehicleName.ToUpperInvariant(), percent, progressFontSize);
+                    vehicleName.ToUpperInvariant(), percent);
             } catch {
-                value = vehicleName.ToUpperInvariant() + " <size=" +
-                    progressFontSize.ToString(CultureInfo.InvariantCulture) +
-                    ">[" + percent.ToString(CultureInfo.InvariantCulture) +
-                    "%]</size>";
+                value = vehicleName.ToUpperInvariant() + " [" +
+                    percent.ToString(CultureInfo.InvariantCulture) + "%]";
             }
-            if (!string.Equals(inspectionVehicleTitleText.text, value,
-                    StringComparison.Ordinal))
-                inspectionVehicleTitleText.text = value;
-            if (IsValidUnityObject(inspectionVehicleTitlePanel)) {
-                float preferredWidth =
-                    inspectionVehicleTitleText.preferredWidth + 16f;
-                Vector2 size = inspectionVehicleTitlePanel.sizeDelta;
-                if (!Mathf.Approximately(size.x, preferredWidth))
-                    inspectionVehicleTitlePanel.sizeDelta = new Vector2(
-                        preferredWidth, size.y);
-            }
+            NativeUiFactory.UpdateNativeAccentTextPanel(
+                inspectionVehicleTitlePanel, value);
             inspectionVehicleTitleDirty = false;
         }
 
@@ -2868,42 +2845,19 @@ namespace Cms21GameplayPlus
                     statsObject = GameObject.Find("StatsContainer");
                 RectTransform statsRect = statsObject != null ?
                     statsObject.GetComponent<RectTransform>() : null;
-                Transform backgroundTransform = statsRect != null ?
-                    statsRect.Find("BG") : null;
-                Transform textSourceTransform = statsRect != null ?
-                    statsRect.Find("Level/Image") : null;
-                UnityEngine.UI.Image backgroundSource =
-                    backgroundTransform != null ?
-                    backgroundTransform.GetComponent<UnityEngine.UI.Image>() :
-                    null;
-                UnityEngine.UI.Text textSource = textSourceTransform != null ?
-                    textSourceTransform.GetComponent<UnityEngine.UI.Text>() :
-                    null;
                 Transform statsParent = statsRect != null ?
                     statsRect.parent : null;
-                if (statsRect == null || backgroundSource == null ||
-                    textSource == null || statsParent == null)
+                if (statsRect == null || statsParent == null)
                     return false;
 
-                GameObject panelObject = UnityEngine.Object.Instantiate(
-                    backgroundSource.gameObject) as GameObject;
-                if (panelObject == null)
+                NativeUiFactory.NativeAccentTextPanelHandle panel =
+                    NativeUiFactory.CreateNativeAccentTextPanel(statsRect,
+                        statsParent,
+                        "CMS21GameplayPlus_SharpEye_VehicleProgress");
+                if (panel == null || panel.Rect == null || panel.Text == null)
                     return false;
-                panelObject.name =
-                    "CMS21GameplayPlus_SharpEye_VehicleProgress";
-                RectTransform panelRect =
-                    panelObject.GetComponent<RectTransform>();
-                UnityEngine.UI.Image panelImage =
-                    panelObject.GetComponent<UnityEngine.UI.Image>();
-                if (panelRect == null || panelImage == null) {
-                    UnityEngine.Object.Destroy(panelObject);
-                    return false;
-                }
 
-                panelRect.SetParent(statsParent, false);
-                float titleHeight = Mathf.Max(
-                    InspectionSystemListHeaderHeight,
-                    backgroundSource.rectTransform.rect.height);
+                RectTransform panelRect = panel.Rect;
                 RectTransform modeBadgeRect =
                     FindInspectionModeBadgeRect(statsRect);
                 if (modeBadgeRect != null) {
@@ -2911,8 +2865,6 @@ namespace Cms21GameplayPlus
                     panelRect.anchorMin = new Vector2(1f, 0.5f);
                     panelRect.anchorMax = new Vector2(1f, 0.5f);
                     panelRect.pivot = new Vector2(0f, 0.5f);
-                    panelRect.sizeDelta = new Vector2(
-                        InspectionVehicleTitleWidth, titleHeight);
                     panelRect.anchoredPosition = new Vector2(4f, 0f);
                 } else {
                     panelRect.anchorMin = new Vector2(
@@ -2921,44 +2873,14 @@ namespace Cms21GameplayPlus
                         1f - statsRect.anchorMin.x, statsRect.anchorMax.y);
                     panelRect.pivot = new Vector2(1f - statsRect.pivot.x,
                         statsRect.pivot.y);
-                    panelRect.sizeDelta = new Vector2(
-                        InspectionVehicleTitleWidth, titleHeight);
                     panelRect.anchoredPosition = new Vector2(
                         -statsRect.anchoredPosition.x,
                         statsRect.anchoredPosition.y);
                 }
                 panelRect.localScale = Vector3.one;
                 panelRect.SetAsLastSibling();
-                panelImage.raycastTarget = false;
-                if (panelObject.GetComponent<UnityEngine.UI.RectMask2D>() == null)
-                    panelObject.AddComponent<UnityEngine.UI.RectMask2D>();
-
-                AddInspectionSystemListText(panelRect, textSource,
-                    string.Empty, 8f, 8f, TextAnchor.MiddleLeft,
-                    textSource.fontSize, Color.white);
-                UnityEngine.UI.Text[] texts =
-                    panelRect.GetComponentsInChildren<UnityEngine.UI.Text>(true);
-                inspectionVehicleTitleText = texts != null && texts.Length > 0 ?
-                    texts[texts.Length - 1] : null;
-                if (inspectionVehicleTitleText != null) {
-                    RectTransform titleTextRect =
-                        inspectionVehicleTitleText.rectTransform;
-                    titleTextRect.anchorMin = Vector2.zero;
-                    titleTextRect.anchorMax = Vector2.one;
-                    titleTextRect.pivot = new Vector2(0.5f, 0.5f);
-                    titleTextRect.offsetMin = new Vector2(8f, 0f);
-                    titleTextRect.offsetMax = new Vector2(-8f, 0f);
-                    titleTextRect.localScale = Vector3.one;
-                    titleTextRect.localRotation = Quaternion.identity;
-                    inspectionVehicleTitleText.supportRichText = true;
-                    inspectionVehicleTitleText.horizontalOverflow =
-                        HorizontalWrapMode.Wrap;
-                    inspectionVehicleTitleText.verticalOverflow =
-                        VerticalWrapMode.Truncate;
-                }
-                inspectionVehicleTitlePanel = panelRect;
-                panelObject.SetActive(true);
-                return inspectionVehicleTitleText != null;
+                inspectionVehicleTitlePanel = panel;
+                return true;
             } catch {
                 DestroyInspectionVehicleTitle();
                 return false;
@@ -3064,12 +2986,25 @@ namespace Cms21GameplayPlus
 
         private static string GetInspectionVehicleDisplayName(CarLoader loader)
         {
-            string name = ToText(InvokeNoArgs(loader, "GetCarName"));
-            if (!string.IsNullOrEmpty(name))
-                return name;
-            string id = ToText(ReadMember(loader, "carToLoad"));
-            if (string.IsNullOrEmpty(id))
+            if (loader == null || string.IsNullOrEmpty(loader.carToLoad))
                 return "?";
+
+            try {
+                GameManager manager = GlobalState.GameManager;
+                if (manager == null)
+                    manager = Singleton<GameManager>.Instance;
+                CarBundleLoader bundleLoader = manager != null ?
+                    manager.CarBundleLoader : null;
+                if (bundleLoader != null) {
+                    string name = bundleLoader.GetCarNameWithSuffix(
+                        loader.carToLoad, loader.ConfigVersion);
+                    if (!string.IsNullOrEmpty(name))
+                        return name;
+                }
+            } catch {
+            }
+
+            string id = loader.carToLoad;
             if (id.StartsWith("car_", StringComparison.OrdinalIgnoreCase))
                 id = id.Substring(4);
             return id.Replace('_', ' ');
@@ -3077,12 +3012,9 @@ namespace Cms21GameplayPlus
 
         private static void DestroyInspectionVehicleTitle()
         {
-            if (IsValidUnityObject(inspectionVehicleTitlePanel) &&
-                inspectionVehicleTitlePanel.gameObject != null)
-                UnityEngine.Object.Destroy(
-                    inspectionVehicleTitlePanel.gameObject);
+            NativeUiFactory.DestroyNativeAccentTextPanel(
+                inspectionVehicleTitlePanel);
             inspectionVehicleTitlePanel = null;
-            inspectionVehicleTitleText = null;
             inspectionVehicleTitleLoaderId = -1;
             inspectionVehicleTitleDirty = true;
         }
@@ -3113,7 +3045,8 @@ namespace Cms21GameplayPlus
                 return;
             if (!inspectionSystemListDirty &&
                 inspectionSystemListLoaderId == loaderId &&
-                IsValidUnityObject(inspectionSystemListPanel))
+                inspectionSystemListPanel != null &&
+                IsValidUnityObject(inspectionSystemListPanel.Rect))
                 return;
 
             DestroyInspectionSystemListPanel();
@@ -3132,42 +3065,31 @@ namespace Cms21GameplayPlus
                     statsObject = GameObject.Find("StatsContainer");
                 RectTransform statsRect = statsObject != null ?
                     statsObject.GetComponent<RectTransform>() : null;
-                Transform backgroundTransform = statsRect != null ?
-                    statsRect.Find("BG") : null;
-                Transform textSourceTransform = statsRect != null ?
-                    statsRect.Find("Level/Image") : null;
-                UnityEngine.UI.Image backgroundSource =
-                    backgroundTransform != null ?
-                    backgroundTransform.GetComponent<UnityEngine.UI.Image>() :
-                    null;
-                UnityEngine.UI.Text textSource = textSourceTransform != null ?
-                    textSourceTransform.GetComponent<UnityEngine.UI.Text>() :
-                    null;
-                if (statsRect == null || backgroundSource == null ||
-                    textSource == null)
+                if (statsRect == null)
                     return false;
 
                 int skillLevel = GetInspectionSkillLevel();
                 if (skillLevel <= 0)
                     return false;
-                List<InspectionSystemListEntry> entries =
+                List<NativeUiFactory.NativeProgressTableRow> entries =
                     GetInspectionSystemListEntries(loader);
                 if (entries.Count == 0)
                     return false;
 
-                GameObject panelObject = UnityEngine.Object.Instantiate(
-                    backgroundSource.gameObject) as GameObject;
-                if (panelObject == null)
+                NativeUiFactory.NativeProgressTableHandle panel =
+                    NativeUiFactory.CreateNativeProgressTable(statsRect,
+                        "CMS21GameplayPlus_SharpEye_SystemList",
+                        GetInspectionHintLabel(
+                            "LOC_SharpEyeSystemHeaderName"),
+                        GetInspectionHintLabel(
+                            "LOC_SharpEyeSystemHeaderAvailable"),
+                        GetInspectionHintLabel(
+                            "LOC_SharpEyeSystemHeaderProgress"),
+                        entries);
+                if (panel == null || panel.Rect == null)
                     return false;
-                panelObject.name =
-                    "CMS21GameplayPlus_SharpEye_SystemList";
-                RectTransform panelRect =
-                    panelObject.GetComponent<RectTransform>();
-                if (panelRect == null) {
-                    UnityEngine.Object.Destroy(panelObject);
-                    return false;
-                }
-                panelRect.SetParent(statsRect, false);
+
+                RectTransform panelRect = panel.Rect;
                 panelRect.anchorMin = new Vector2(1f, 1f);
                 panelRect.anchorMax = new Vector2(1f, 1f);
                 panelRect.pivot = new Vector2(1f, 1f);
@@ -3175,27 +3097,7 @@ namespace Cms21GameplayPlus
                     -statsRect.rect.height - 4f);
                 panelRect.localScale = Vector3.one;
                 panelRect.SetAsLastSibling();
-                panelRect.sizeDelta = new Vector2(
-                    Mathf.Max(InspectionSystemListWidth,
-                        statsRect.rect.width),
-                    InspectionSystemListHeaderHeight +
-                    InspectionSystemListRowGap +
-                    entries.Count * InspectionSystemListRowHeight +
-                    (entries.Count - 1) * InspectionSystemListRowGap);
-                UnityEngine.UI.Image panelImage =
-                    panelObject.GetComponent<UnityEngine.UI.Image>();
-                if (panelImage != null) {
-                    panelImage.enabled = false;
-                    panelImage.raycastTarget = false;
-                }
-                inspectionSystemListPanel = panelRect;
-
-                AddInspectionSystemListHeader(panelRect, backgroundSource,
-                    textSource);
-                for (int index = 0; index < entries.Count; index++)
-                    AddInspectionSystemListRow(panelRect, backgroundSource,
-                        textSource, entries[index], index);
-                panelObject.SetActive(true);
+                inspectionSystemListPanel = panel;
                 return true;
             } catch {
                 DestroyInspectionSystemListPanel();
@@ -3203,20 +3105,11 @@ namespace Cms21GameplayPlus
             }
         }
 
-        private struct InspectionSystemListEntry
-        {
-            internal string Name;
-            internal int AvailableCount;
-            internal int MaximumCount;
-            internal int ProgressPercent;
-            internal float ProgressFill;
-        }
-
-        private static List<InspectionSystemListEntry>
+        private static List<NativeUiFactory.NativeProgressTableRow>
             GetInspectionSystemListEntries(CarLoader loader)
         {
-            List<InspectionSystemListEntry> entries =
-                new List<InspectionSystemListEntry>();
+            List<NativeUiFactory.NativeProgressTableRow> entries =
+                new List<NativeUiFactory.NativeProgressTableRow>();
             int skillLevel = GetInspectionSkillLevel();
             BodyPassState bodyState = GetBodyPassState(loader);
             if (bodyState != null && bodyState.Total > 0) {
@@ -3247,12 +3140,13 @@ namespace Cms21GameplayPlus
             return entries;
         }
 
-        private static InspectionSystemListEntry CreateInspectionSystemListEntry(
-            string name, int examined, int available, int full)
+        private static NativeUiFactory.NativeProgressTableRow
+            CreateInspectionSystemListEntry(string name, int examined,
+            int available, int full)
         {
             float progress = available > 0 ?
                 Mathf.Clamp01((float)examined / available) : 0f;
-            return new InspectionSystemListEntry {
+            return new NativeUiFactory.NativeProgressTableRow {
                 Name = name,
                 AvailableCount = Math.Max(0, available),
                 MaximumCount = Math.Max(0, full),
@@ -3261,260 +3155,10 @@ namespace Cms21GameplayPlus
             };
         }
 
-        private static void AddInspectionSystemListHeader(
-            RectTransform panelRect, UnityEngine.UI.Image backgroundSource,
-            UnityEngine.UI.Text textSource)
-        {
-            RectTransform rowRect = CreateInspectionSystemListRowBackground(
-                panelRect, backgroundSource, "Header", 0f,
-                InspectionSystemListHeaderHeight);
-            if (rowRect == null)
-                return;
-            AddInspectionSystemListBadge(rowRect, backgroundSource,
-                textSource, "HeaderNumber", "#", 0f,
-                InspectionSystemListNumberWidth, Color.clear, Color.white);
-            float rightColumns = InspectionSystemListCountWidth +
-                InspectionSystemListProgressWidth + 6f;
-            AddInspectionSystemListText(rowRect, textSource,
-                GetInspectionHintLabel("LOC_SharpEyeSystemHeaderName"),
-                InspectionSystemListNumberWidth + 4f, rightColumns,
-                TextAnchor.MiddleLeft, 6, Color.white);
-            AddInspectionSystemListText(rowRect, textSource,
-                GetInspectionHintLabel("LOC_SharpEyeSystemHeaderAvailable"),
-                -(InspectionSystemListProgressWidth +
-                    InspectionSystemListCountWidth + 2f),
-                InspectionSystemListCountWidth, TextAnchor.MiddleCenter,
-                6, Color.white, true);
-            AddInspectionSystemListText(rowRect, textSource,
-                GetInspectionHintLabel("LOC_SharpEyeSystemHeaderProgress"),
-                -InspectionSystemListProgressWidth,
-                InspectionSystemListProgressWidth, TextAnchor.MiddleCenter,
-                6, Color.white, true);
-        }
-
-        private static void AddInspectionSystemListRow(
-            RectTransform panelRect, UnityEngine.UI.Image backgroundSource,
-            UnityEngine.UI.Text textSource, InspectionSystemListEntry entry,
-            int index)
-        {
-            float y = -(InspectionSystemListHeaderHeight +
-                InspectionSystemListRowGap + index *
-                (InspectionSystemListRowHeight + InspectionSystemListRowGap));
-            RectTransform rowRect = CreateInspectionSystemListRowBackground(
-                panelRect, backgroundSource, "System_" +
-                (index + 1).ToString(CultureInfo.InvariantCulture), y,
-                InspectionSystemListRowHeight);
-            if (rowRect == null)
-                return;
-
-            AddInspectionSystemListBadge(rowRect, backgroundSource,
-                textSource, "Number",
-                (index + 1).ToString(CultureInfo.InvariantCulture),
-                0f, InspectionSystemListNumberWidth,
-                Color.clear, Color.white);
-            AddInspectionSystemListName(rowRect, textSource, entry.Name);
-            AddInspectionSystemListBadge(rowRect, backgroundSource,
-                textSource, "AvailableMaximum",
-                entry.AvailableCount.ToString(CultureInfo.InvariantCulture) +
-                    " / " + entry.MaximumCount.ToString(
-                        CultureInfo.InvariantCulture),
-                -(InspectionSystemListProgressWidth +
-                    InspectionSystemListCountWidth + 2f),
-                InspectionSystemListCountWidth,
-                Color.clear, Color.white, true);
-            AddInspectionSystemListProgress(rowRect, backgroundSource,
-                textSource, entry.ProgressPercent, entry.ProgressFill);
-        }
-
-        private static RectTransform CreateInspectionSystemListRowBackground(
-            RectTransform panelRect, UnityEngine.UI.Image backgroundSource,
-            string name, float y, float height)
-        {
-            GameObject rowObject = UnityEngine.Object.Instantiate(
-                backgroundSource.gameObject) as GameObject;
-            if (rowObject == null)
-                return null;
-            rowObject.name = name;
-            RectTransform rowRect = rowObject.GetComponent<RectTransform>();
-            UnityEngine.UI.Image rowImage =
-                rowObject.GetComponent<UnityEngine.UI.Image>();
-            if (rowRect == null || rowImage == null) {
-                UnityEngine.Object.Destroy(rowObject);
-                return null;
-            }
-            rowRect.SetParent(panelRect, false);
-            rowRect.anchorMin = new Vector2(0f, 1f);
-            rowRect.anchorMax = new Vector2(1f, 1f);
-            rowRect.pivot = new Vector2(0.5f, 1f);
-            rowRect.anchoredPosition = new Vector2(0f, y);
-            rowRect.sizeDelta = new Vector2(0f, height);
-            rowImage.raycastTarget = false;
-            rowObject.SetActive(true);
-            return rowRect;
-        }
-
-        private static void AddInspectionSystemListBadge(
-            RectTransform rowRect, UnityEngine.UI.Image backgroundSource,
-            UnityEngine.UI.Text textSource, string name, string value,
-            float rightOrLeft, float width, Color background,
-            Color foreground, bool rightAnchored = false)
-        {
-            GameObject badgeObject = UnityEngine.Object.Instantiate(
-                backgroundSource.gameObject) as GameObject;
-            if (badgeObject == null)
-                return;
-            badgeObject.name = name;
-            RectTransform badgeRect =
-                badgeObject.GetComponent<RectTransform>();
-            UnityEngine.UI.Image badgeImage =
-                badgeObject.GetComponent<UnityEngine.UI.Image>();
-            if (badgeRect == null || badgeImage == null) {
-                UnityEngine.Object.Destroy(badgeObject);
-                return;
-            }
-            badgeRect.SetParent(rowRect, false);
-            if (rightAnchored) {
-                badgeRect.anchorMin = new Vector2(1f, 0f);
-                badgeRect.anchorMax = new Vector2(1f, 1f);
-                badgeRect.pivot = new Vector2(0f, 0.5f);
-            } else {
-                badgeRect.anchorMin = new Vector2(0f, 0f);
-                badgeRect.anchorMax = new Vector2(0f, 1f);
-                badgeRect.pivot = new Vector2(0f, 0.5f);
-            }
-            badgeRect.anchoredPosition = new Vector2(rightOrLeft, 0f);
-            badgeRect.sizeDelta = new Vector2(width, 0f);
-            badgeImage.color = background;
-            badgeImage.raycastTarget = false;
-            AddInspectionSystemListText(badgeRect, textSource, value, 0f, 0f,
-                TextAnchor.MiddleCenter, 7, foreground, false, true);
-            badgeObject.SetActive(true);
-        }
-
-        private static void AddInspectionSystemListProgress(
-            RectTransform rowRect, UnityEngine.UI.Image backgroundSource,
-            UnityEngine.UI.Text textSource, int progressPercent, float fill)
-        {
-            GameObject barObject = UnityEngine.Object.Instantiate(
-                backgroundSource.gameObject) as GameObject;
-            if (barObject == null)
-                return;
-            barObject.name = "Progress";
-            RectTransform barRect = barObject.GetComponent<RectTransform>();
-            UnityEngine.UI.Image barImage =
-                barObject.GetComponent<UnityEngine.UI.Image>();
-            if (barRect == null || barImage == null) {
-                UnityEngine.Object.Destroy(barObject);
-                return;
-            }
-            barRect.SetParent(rowRect, false);
-            barRect.anchorMin = new Vector2(1f, 0f);
-            barRect.anchorMax = new Vector2(1f, 1f);
-            barRect.pivot = new Vector2(1f, 0.5f);
-            barRect.anchoredPosition = Vector2.zero;
-            barRect.sizeDelta = new Vector2(InspectionSystemListProgressWidth,
-                0f);
-            barImage.color = inspectionSystemListUnavailableColor;
-            barImage.raycastTarget = false;
-
-            if (fill > 0f) {
-                GameObject fillObject = UnityEngine.Object.Instantiate(
-                    backgroundSource.gameObject) as GameObject;
-                if (fillObject != null) {
-                    fillObject.name = "Fill";
-                    RectTransform fillRect =
-                        fillObject.GetComponent<RectTransform>();
-                    UnityEngine.UI.Image fillImage =
-                        fillObject.GetComponent<UnityEngine.UI.Image>();
-                    if (fillRect != null && fillImage != null) {
-                        fillRect.SetParent(barRect, false);
-                        fillRect.anchorMin = Vector2.zero;
-                        fillRect.anchorMax = new Vector2(
-                            Mathf.Clamp01(fill), 1f);
-                        fillRect.offsetMin = Vector2.zero;
-                        fillRect.offsetMax = Vector2.zero;
-                        fillImage.color = inspectionSystemListCompletedColor;
-                        fillImage.raycastTarget = false;
-                        fillObject.SetActive(true);
-                    } else {
-                        UnityEngine.Object.Destroy(fillObject);
-                    }
-                }
-            }
-            AddInspectionSystemListText(barRect, textSource,
-                progressPercent.ToString(CultureInfo.InvariantCulture) + "%",
-                0f, 0f, TextAnchor.MiddleCenter, 7, Color.black, false, true);
-            barObject.SetActive(true);
-        }
-
-        private static void AddInspectionSystemListName(RectTransform rowRect,
-            UnityEngine.UI.Text textSource, string name)
-        {
-            float rightColumns = InspectionSystemListCountWidth +
-                InspectionSystemListProgressWidth + 8f;
-            string displayName = string.IsNullOrEmpty(name) ?
-                "?" : name.Replace("\r", " ").Replace("\n", " ");
-            AddInspectionSystemListText(rowRect, textSource,
-                displayName.ToUpperInvariant(),
-                InspectionSystemListNumberWidth + 4f, rightColumns,
-                TextAnchor.MiddleLeft, 7, inspectionSystemListTextColor);
-        }
-
-        private static void AddInspectionSystemListText(
-            RectTransform parent, UnityEngine.UI.Text textSource,
-            string value, float leftOrRight, float oppositeInset,
-            TextAnchor alignment, int fontSize, Color color,
-            bool rightAnchored = false, bool stretch = false)
-        {
-            GameObject textObject = UnityEngine.Object.Instantiate(
-                textSource.gameObject) as GameObject;
-            if (textObject == null)
-                return;
-            RectTransform textRect = textObject.GetComponent<RectTransform>();
-            UnityEngine.UI.Text text =
-                textObject.GetComponent<UnityEngine.UI.Text>();
-            if (textRect == null || text == null) {
-                UnityEngine.Object.Destroy(textObject);
-                return;
-            }
-            textRect.SetParent(parent, false);
-            if (stretch) {
-                textRect.anchorMin = Vector2.zero;
-                textRect.anchorMax = Vector2.one;
-                textRect.offsetMin = Vector2.zero;
-                textRect.offsetMax = Vector2.zero;
-            } else if (rightAnchored) {
-                textRect.anchorMin = new Vector2(1f, 0f);
-                textRect.anchorMax = new Vector2(1f, 1f);
-                textRect.pivot = new Vector2(0f, 0.5f);
-                textRect.anchoredPosition = new Vector2(leftOrRight, 0f);
-                textRect.sizeDelta = new Vector2(oppositeInset, 0f);
-            } else {
-                textRect.anchorMin = Vector2.zero;
-                textRect.anchorMax = Vector2.one;
-                textRect.offsetMin = new Vector2(leftOrRight, 0f);
-                textRect.offsetMax = new Vector2(-oppositeInset, 0f);
-            }
-            text.text = value;
-            text.fontSize = fontSize;
-            text.alignment = alignment;
-            text.resizeTextForBestFit = true;
-            text.resizeTextMinSize = 6;
-            text.resizeTextMaxSize = fontSize;
-            text.color = color;
-            text.raycastTarget = false;
-            if (text.canvasRenderer != null)
-                text.canvasRenderer.SetColor(color);
-            textObject.SetActive(true);
-        }
-
         private static void DestroyInspectionSystemListPanel()
         {
-            if (IsValidUnityObject(inspectionSystemListPanel) &&
-                inspectionSystemListPanel.gameObject != null) {
-                UnityEngine.Object.Destroy(
-                    inspectionSystemListPanel.gameObject);
-            }
+            NativeUiFactory.DestroyNativeProgressTable(
+                inspectionSystemListPanel);
             inspectionSystemListPanel = null;
             inspectionSystemListLoaderId = -1;
         }
@@ -3636,10 +3280,8 @@ namespace Cms21GameplayPlus
                     if (!inspectionExamineHintVisible ||
                         !string.Equals(inspectionExamineHintLabel,
                             examineLabel, StringComparison.Ordinal)) {
-                        UiIntegrationBridge.UpdateNativeFooterHint(
+                        UpdateInspectionFooterHint(
                             inspectionExamineHint, examineLabel, true);
-                        ApplyInspectionHintVisualStyle(
-                            inspectionExamineHint);
                         inspectionExamineHintLabel = examineLabel;
                         inspectionExamineHintVisible = true;
                     }
@@ -3656,10 +3298,8 @@ namespace Cms21GameplayPlus
                     if (!inspectionSystemResetHintVisible ||
                         !string.Equals(inspectionSystemResetHintLabel,
                             systemLabel, StringComparison.Ordinal)) {
-                        UiIntegrationBridge.UpdateNativeFooterHint(
+                        UpdateInspectionFooterHint(
                             inspectionSystemResetHint, systemLabel, true);
-                        ApplyInspectionHintVisualStyle(
-                            inspectionSystemResetHint);
                         inspectionSystemResetHintLabel = systemLabel;
                         inspectionSystemResetHintVisible = true;
                     }
@@ -3678,10 +3318,8 @@ namespace Cms21GameplayPlus
                     if (!inspectionVehicleResetHintVisible ||
                         !string.Equals(inspectionVehicleResetHintLabel,
                             vehicleLabel, StringComparison.Ordinal)) {
-                        UiIntegrationBridge.UpdateNativeFooterHint(
+                        UpdateInspectionFooterHint(
                             inspectionVehicleResetHint, vehicleLabel, true);
-                        ApplyInspectionHintVisualStyle(
-                            inspectionVehicleResetHint);
                         inspectionVehicleResetHintLabel = vehicleLabel;
                         inspectionVehicleResetHintVisible = true;
                     }
@@ -3716,11 +3354,9 @@ namespace Cms21GameplayPlus
                     "LOC_SharpEyeShowSystems");
             if (!IsValidInspectionHintHandle(inspectionShowSystemsHint)) {
                 inspectionShowSystemsHint = null;
-                inspectionShowSystemsHint =
-                    UiIntegrationBridge.CreateNativeFooterHint(
-                        inspectionResetHintSource,
-                        "CMS21GameplayPlus_SharpEye_ShowSystems",
-                        new string[] { "Tab" }, label, false, 0f);
+                inspectionShowSystemsHint = CreateInspectionFooterHint(
+                    "CMS21GameplayPlus_SharpEye_ShowSystems",
+                    new string[] { "Tab" }, label, false, 0f);
                 PrepareInspectionHintHost(inspectionShowSystemsHint);
             }
             if (!IsValidInspectionHintHandle(inspectionShowSystemsHint))
@@ -3728,9 +3364,8 @@ namespace Cms21GameplayPlus
             bool wasVisible = inspectionShowSystemsHintVisible;
             if (!wasVisible || !string.Equals(inspectionShowSystemsHintLabel,
                     label, StringComparison.Ordinal)) {
-                UiIntegrationBridge.UpdateNativeFooterHint(
+                UpdateInspectionFooterHint(
                     inspectionShowSystemsHint, label, true);
-                ApplyInspectionHintVisualStyle(inspectionShowSystemsHint);
                 inspectionShowSystemsHintLabel = label;
                 inspectionShowSystemsHintVisible = true;
                 if (!wasVisible)
@@ -3750,7 +3385,7 @@ namespace Cms21GameplayPlus
         }
 
         private static bool IsValidInspectionHintHandle(
-            UiIntegrationBridge.NativeHintHandle handle)
+            NativeUiFactory.FooterHintHandle handle)
         {
             return handle != null && IsValidUnityObject(handle.Rect);
         }
@@ -3761,11 +3396,9 @@ namespace Cms21GameplayPlus
                 return false;
             if (!IsValidInspectionHintHandle(inspectionExamineHint)) {
                 inspectionExamineHint = null;
-                inspectionExamineHint =
-                    UiIntegrationBridge.CreateNativeFooterHint(
-                        inspectionResetHintSource,
-                        "CMS21GameplayPlus_SharpEye_Examine",
-                        null, label, true, GetSharpEyeHoldSeconds());
+                inspectionExamineHint = CreateInspectionFooterHint(
+                    "CMS21GameplayPlus_SharpEye_Examine", null, label, true,
+                    GetSharpEyeHoldSeconds());
                 PrepareInspectionHintHost(inspectionExamineHint);
             }
             return IsValidInspectionHintHandle(inspectionExamineHint);
@@ -3776,97 +3409,65 @@ namespace Cms21GameplayPlus
                 return false;
             if (!IsValidInspectionHintHandle(inspectionSystemResetHint)) {
                 inspectionSystemResetHint = null;
-                inspectionSystemResetHint =
-                    UiIntegrationBridge.CreateNativeFooterHint(
-                        inspectionResetHintSource,
-                        "CMS21GameplayPlus_SharpEye_ResetSystem",
-                        new string[] { "LeftAlt" },
-                        GetInspectionHintLabel("LOC_SharpEyeResetSystem"),
-                        true, GetSharpEyeResetHoldSeconds());
+                inspectionSystemResetHint = CreateInspectionFooterHint(
+                    "CMS21GameplayPlus_SharpEye_ResetSystem",
+                    new string[] { "LeftAlt" },
+                    GetInspectionHintLabel("LOC_SharpEyeResetSystem"), true,
+                    GetSharpEyeResetHoldSeconds());
                 PrepareInspectionHintHost(inspectionSystemResetHint);
             }
             if (!IsValidInspectionHintHandle(inspectionVehicleResetHint)) {
                 inspectionVehicleResetHint = null;
-                inspectionVehicleResetHint =
-                    UiIntegrationBridge.CreateNativeFooterHint(
-                        inspectionResetHintSource,
-                        "CMS21GameplayPlus_SharpEye_ResetVehicle",
-                        new string[] { "Space" },
-                        GetInspectionHintLabel("LOC_SharpEyeResetVehicle"),
-                        true, GetSharpEyeResetHoldSeconds());
+                inspectionVehicleResetHint = CreateInspectionFooterHint(
+                    "CMS21GameplayPlus_SharpEye_ResetVehicle",
+                    new string[] { "Space" },
+                    GetInspectionHintLabel("LOC_SharpEyeResetVehicle"), true,
+                    GetSharpEyeResetHoldSeconds());
                 PrepareInspectionHintHost(inspectionVehicleResetHint);
             }
             return IsValidInspectionHintHandle(inspectionSystemResetHint) &&
                 IsValidInspectionHintHandle(inspectionVehicleResetHint);
         }
 
+        private static NativeUiFactory.FooterHintHandle
+            CreateInspectionFooterHint(string name, string[] keys,
+            string label, bool canHold, float timeToHold)
+        {
+            ControlDescription source =
+                inspectionResetHintSource as ControlDescription;
+            if (!IsValidUnityObject(source))
+                return null;
+            NativeUiFactory.ControlHintRowHandle row =
+                NativeUiFactory.CreateNativeFooterHint(source, name, keys,
+                    label, null, null,
+                    DescriptionInputHandlingMethod.ButtonDown, canHold,
+                    timeToHold, true);
+            return row != null && row.Hints.Count > 0 ?
+                row.Hints[0] : null;
+        }
+
+        private static void UpdateInspectionFooterHint(
+            NativeUiFactory.FooterHintHandle handle, string label,
+            bool active)
+        {
+            NativeUiFactory.UpdateFooterHint(handle, label, active);
+            NativeUiFactory.SetFooterHintActive(handle, active);
+            NativeUiFactory.SetFooterHintPassive(handle);
+        }
+
         private static void PrepareInspectionHintHost(
-            UiIntegrationBridge.NativeHintHandle handle)
+            NativeUiFactory.FooterHintHandle handle)
         {
             if (!IsValidInspectionHintHandle(handle) ||
                 !IsValidUnityObject(inspectionHintHost))
                 return;
-            if (handle.Rect.parent != inspectionHintHost &&
-                !UiIntegrationBridge.ReparentNativeFooterHint(handle,
-                    inspectionHintHost))
-                return;
-            ApplyInspectionHintVisualStyle(handle);
-        }
-
-        private static void ApplyInspectionHintVisualStyle(
-            UiIntegrationBridge.NativeHintHandle handle)
-        {
-            if (!IsValidInspectionHintHandle(handle))
-                return;
-            Component source = inspectionResetHintSource as Component;
-            if (!IsValidUnityObject(source))
-                return;
-            try {
-                UnityEngine.UI.Text[] sourceTexts =
-                    source.GetComponentsInChildren<UnityEngine.UI.Text>(true);
-                UnityEngine.UI.Text[] targetTexts =
-                    handle.Rect.GetComponentsInChildren<
-                        UnityEngine.UI.Text>(true);
-                int count = Mathf.Min(sourceTexts != null ?
-                    sourceTexts.Length : 0, targetTexts != null ?
-                    targetTexts.Length : 0);
-                for (int index = 0; index < count; index++) {
-                    UnityEngine.UI.Text sourceText = sourceTexts[index];
-                    UnityEngine.UI.Text targetText = targetTexts[index];
-                    if (sourceText == null || targetText == null)
-                        continue;
-                    targetText.font = sourceText.font;
-                    targetText.fontSize = sourceText.fontSize;
-                    targetText.fontStyle = sourceText.fontStyle;
-                    targetText.color = Color.white;
-                    targetText.material = sourceText.material;
-                    targetText.alignment = sourceText.alignment;
-                    targetText.horizontalOverflow =
-                        sourceText.horizontalOverflow;
-                    targetText.verticalOverflow = sourceText.verticalOverflow;
-                    targetText.resizeTextForBestFit =
-                        sourceText.resizeTextForBestFit;
-                    targetText.resizeTextMinSize =
-                        sourceText.resizeTextMinSize;
-                    targetText.resizeTextMaxSize =
-                        sourceText.resizeTextMaxSize;
-                    if (targetText.canvasRenderer != null)
-                        targetText.canvasRenderer.SetColor(Color.white);
-                }
-                for (int index = 0; index < targetTexts.Length; index++) {
-                    UnityEngine.UI.Text targetText = targetTexts[index];
-                    if (targetText == null)
-                        continue;
-                    targetText.color = Color.white;
-                    if (targetText.canvasRenderer != null)
-                        targetText.canvasRenderer.SetColor(Color.white);
-                }
-                object description = ReadMember(handle.Hint, "Description");
-                WriteMember(description, "forceNormalColor", true);
-                UiIntegrationBridge.RefreshNativeFooterHintVisualBounds(
-                    handle);
-            } catch {
+            if (handle.Rect.parent != inspectionHintHost) {
+                handle.Rect.SetParent(inspectionHintHost, true);
+                handle.Rect.SetAsLastSibling();
+                if (handle.Row != null)
+                    handle.Row.Parent = inspectionHintHost;
             }
+            NativeUiFactory.SetFooterHintPassive(handle);
         }
 
         private static void UpdateInspectionHintHostVisibility()
@@ -3947,13 +3548,13 @@ namespace Cms21GameplayPlus
         }
 
         private static void SetInspectionResetHintHoldProgress(
-            UiIntegrationBridge.NativeHintHandle handle, ref float cached,
+            NativeUiFactory.FooterHintHandle handle, ref float cached,
             float value)
         {
             value = Mathf.Clamp01(value);
             if (Mathf.Approximately(cached, value))
                 return;
-            UiIntegrationBridge.SetNativeFooterHintHoldProgress(handle, value);
+            NativeUiFactory.SetFooterHintHoldProgress(handle, value);
             cached = value;
         }
 
@@ -3961,7 +3562,7 @@ namespace Cms21GameplayPlus
         {
             if (!inspectionExamineHintVisible)
                 return;
-            UiIntegrationBridge.UpdateNativeFooterHint(
+            UpdateInspectionFooterHint(
                 inspectionExamineHint, inspectionExamineHintLabel ??
                     string.Empty, false);
             inspectionExamineHintVisible = false;
@@ -3973,7 +3574,7 @@ namespace Cms21GameplayPlus
                 return;
             SetInspectionResetHintHoldProgress(inspectionSystemResetHint,
                 ref inspectionSystemResetHintProgress, 0f);
-            UiIntegrationBridge.UpdateNativeFooterHint(
+            UpdateInspectionFooterHint(
                 inspectionSystemResetHint,
                 inspectionSystemResetHintLabel ??
                     GetInspectionHintLabel("LOC_SharpEyeResetSystem"), false);
@@ -3986,7 +3587,7 @@ namespace Cms21GameplayPlus
                 return;
             SetInspectionResetHintHoldProgress(inspectionVehicleResetHint,
                 ref inspectionVehicleResetHintProgress, 0f);
-            UiIntegrationBridge.UpdateNativeFooterHint(
+            UpdateInspectionFooterHint(
                 inspectionVehicleResetHint,
                 inspectionVehicleResetHintLabel ??
                     GetInspectionHintLabel("LOC_SharpEyeResetVehicle"), false);
@@ -4003,7 +3604,7 @@ namespace Cms21GameplayPlus
         {
             if (!inspectionShowSystemsHintVisible)
                 return;
-            UiIntegrationBridge.UpdateNativeFooterHint(
+            UpdateInspectionFooterHint(
                 inspectionShowSystemsHint,
                 inspectionShowSystemsHintLabel ?? GetInspectionHintLabel(
                     inspectionSystemsOverlayActive ?
@@ -4040,14 +3641,10 @@ namespace Cms21GameplayPlus
         private static void DestroyInspectionResetHints()
         {
             RestoreInspectionHintHost(IsNativeExamineUiActive());
-            UiIntegrationBridge.DestroyNativeFooterHint(
-                inspectionExamineHint);
-            UiIntegrationBridge.DestroyNativeFooterHint(
-                inspectionSystemResetHint);
-            UiIntegrationBridge.DestroyNativeFooterHint(
-                inspectionVehicleResetHint);
-            UiIntegrationBridge.DestroyNativeFooterHint(
-                inspectionShowSystemsHint);
+            NativeUiFactory.DestroyFooterHint(inspectionExamineHint);
+            NativeUiFactory.DestroyFooterHint(inspectionSystemResetHint);
+            NativeUiFactory.DestroyFooterHint(inspectionVehicleResetHint);
+            NativeUiFactory.DestroyFooterHint(inspectionShowSystemsHint);
             inspectionExamineHint = null;
             inspectionSystemResetHint = null;
             inspectionVehicleResetHint = null;
@@ -4503,14 +4100,15 @@ namespace Cms21GameplayPlus
                     return null;
                 }
 
-                GameObject visual = UnityEngine.Object.Instantiate(
-                    source.gameObject) as GameObject;
-                visual.name =
-                    "CMS21GameplayPlus_SharpEyeCursorTimer";
-                RectTransform rect = visual.GetComponent<RectTransform>();
                 RectTransform sourceRect = source.rectTransform;
-                Canvas canvas = source.GetComponentInParent<Canvas>();
-                rect.SetParent(sourceRect.parent, false);
+                UnityEngine.UI.Image image =
+                    NativeUiFactory.CloneNativeImage(source,
+                        sourceRect.parent,
+                        "CMS21GameplayPlus_SharpEyeCursorTimer", false);
+                if (image == null)
+                    return null;
+                GameObject visual = image.gameObject;
+                RectTransform rect = image.rectTransform;
                 rect.anchorMin = sourceRect.anchorMin;
                 rect.anchorMax = sourceRect.anchorMax;
                 rect.pivot = sourceRect.pivot;
@@ -4521,18 +4119,6 @@ namespace Cms21GameplayPlus
                 visual.transform.SetSiblingIndex(
                     sourceRect.GetSiblingIndex() + 1);
 
-                UnityEngine.UI.Image image =
-                    visual.GetComponent<UnityEngine.UI.Image>();
-                image.sprite = source.sprite;
-                image.color = source.color;
-                image.material = source.material;
-                image.type = source.type;
-                image.fillMethod = source.fillMethod;
-                image.fillOrigin = source.fillOrigin;
-                image.fillClockwise = source.fillClockwise;
-                image.fillCenter = source.fillCenter;
-                image.preserveAspect = source.preserveAspect;
-                image.raycastTarget = false;
                 image.enabled = true;
                 image.canvasRenderer.SetAlpha(1f);
                 image.fillAmount = 0f;

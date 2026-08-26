@@ -6,7 +6,7 @@
   "LOC_SharpEyeAddedToShoppingList": "Добавлено в список",
   "LOC_SharpEyeShowSystems": "Показать таблицу систем",
   "LOC_SharpEyeHideSystems": "Скрыть таблицу систем",
-  "LOC_SharpEyeVehicleProgressTitle": "{0}. <size={2}>[ОСМОТРЕНО {1}%]</size>",
+  "LOC_SharpEyeVehicleProgressTitle": "{0} [ОСМОТРЕНО {1}%]",
   "LOC_SharpEyeInspectionUnavailableSkill": "Осмотр систем недоступен. Улучшите навык «Острое зрение».",
   "LOC_SharpEyeSkillUnlock1": "Открывает осмотр кузова и салона.",
   "LOC_SharpEyeSkillUnlock2": "Открывает осмотр простых внешних систем.",

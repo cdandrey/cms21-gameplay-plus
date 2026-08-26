@@ -36,9 +36,6 @@ namespace Cms21GameplayPlus
                     UnityEngine.Object.FindObjectOfType<JunkyardGenerator>();
                 if (generator != null) {
                     generator.CarsPercentage = new Vector2(100f, 100f);
-                    ModLogger.Log(
-                        "[JunkyardVehicles] Maximum car generation enabled.",
-                        Types.LoggingLevels.Debug);
                     yield break;
                 }
 

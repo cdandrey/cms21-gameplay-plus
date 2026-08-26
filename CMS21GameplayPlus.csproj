@@ -58,8 +58,10 @@
     <Compile Include="src\Features\Repairability\RepairabilityManager.cs" />
     <Compile Include="src\Infrastructure\ModLogger.cs" />
     <Compile Include="src\Infrastructure\ModLocalization.cs" />
+    <Compile Include="src\Infrastructure\UnityEventUtility.cs" />
     <Compile Include="src\Features\Garage\EngineHoistPlacementFeature.cs" />
     <Compile Include="src\Infrastructure\UiIntegrationBridge.cs" />
+    <Compile Include="src\UI\Native\NativeUiFactory.cs" />
     <Compile Include="src\Infrastructure\AssemblyInfo.cs" />
     <Compile Include="src\Main.cs" />
   </ItemGroup>

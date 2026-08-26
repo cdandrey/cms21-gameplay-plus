@@ -42,8 +42,6 @@ namespace Cms21GameplayPlus
                     manager.engineCraneDefaultRotation = EngineHoistRotation;
                     manager.EngineCrane.transform.position = EngineHoistPosition;
                     manager.EngineCrane.transform.eulerAngles = EngineHoistRotation;
-                    ModLogger.Log("[EngineHoist] Relocated next to the engine stand.",
-                        Types.LoggingLevels.Debug);
                     yield break;
                 }
 
