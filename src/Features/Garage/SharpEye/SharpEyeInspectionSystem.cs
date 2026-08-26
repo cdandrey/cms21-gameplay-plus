@@ -32,10 +32,11 @@ namespace Cms21GameplayPlus
                 InspectionHoverState hover, int skillLevel)
             {
                 InspectionTargetState result = new InspectionTargetState();
-                if (skillLevel <= 0 || hover.Current == null)
+                if (skillLevel <= 0 ||
+                    !IsValidUnityObject(hover.Current))
                     return result;
 
-                if (hover.System != null) {
+                if (IsValidUnityObject(hover.System)) {
                     GetSystemAvailableProgress(hover.System, skillLevel,
                         out result.Examined, out result.Available,
                         out result.Full);
@@ -44,7 +45,8 @@ namespace Cms21GameplayPlus
                     return result;
                 }
 
-                if (hover.Body == null || hover.Loader == null)
+                if (!IsValidUnityObject(hover.Body) ||
+                    !IsValidUnityObject(hover.Loader))
                     return result;
                 BodyPassState bodyState = GetBodyPassState(hover.Loader);
                 if (bodyState == null || bodyState.Total <= 0)
@@ -59,9 +61,10 @@ namespace Cms21GameplayPlus
 
             internal static bool UpdateExamineHold(InspectionHoverState hover)
             {
-                if (hover.Body != null && hover.Loader != null)
+                if (IsValidUnityObject(hover.Body) &&
+                    IsValidUnityObject(hover.Loader))
                     return UpdateBodyHold(hover.Loader);
-                if (hover.System == null)
+                if (!IsValidUnityObject(hover.System))
                     return false;
                 SystemPassState state = GetSystemPassState(hover.System);
                 return state != null &&
@@ -70,31 +73,30 @@ namespace Cms21GameplayPlus
 
             internal static void CancelExamineHold(InspectionHoverState hover)
             {
-                if (hover.Body != null && hover.Loader != null) {
+                if (IsValidUnityObject(hover.Body) &&
+                    IsValidUnityObject(hover.Loader)) {
                     ResetBodyHold(GetBodyPassState(hover.Loader));
                     return;
                 }
-                if (hover.System != null)
+                if (IsValidUnityObject(hover.System))
                     ResetManualCustomHold(GetSystemPassState(hover.System));
             }
 
             internal static bool HasVehicleProgress(CarLoader loader)
             {
-                return loader != null && HasVehicleInspectionProgress(loader);
+                return IsValidUnityObject(loader) &&
+                    HasVehicleInspectionProgress(loader);
             }
 
             internal static bool ResetTarget(InspectionHoverState hover)
             {
-                if (hover.Current == null || hover.Loader == null)
+                if (!IsValidUnityObject(hover.Current) ||
+                    !IsValidUnityObject(hover.Loader))
                     return false;
                 if (hover.IsBody) {
                     ResetBodyInspection(hover.Loader);
-                    LogDiagnostic("inspection reset body car=" +
-                        SafeLoaderName(hover.Loader));
                 } else {
                     ResetSystemInspection(hover.System);
-                    LogDiagnostic("inspection reset system io=" +
-                        SafeIoId(hover.System));
                 }
                 MarkInspectionProgressChanged();
                 PlaySwitchModeSound();
@@ -103,7 +105,7 @@ namespace Cms21GameplayPlus
 
             internal static bool ResetVehicle(CarLoader loader)
             {
-                if (loader == null)
+                if (!IsValidUnityObject(loader))
                     return false;
                 ResetVehicleInspection(loader);
                 return true;

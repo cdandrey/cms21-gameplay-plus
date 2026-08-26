@@ -20,19 +20,26 @@ namespace Cms21GameplayPlus
                     if (inspectionSystemListVisible ||
                         inspectionSystemListPanel != null)
                         DestroyInspectionSystemList();
+                    DestroyInspectionVehicleTitle();
                     return;
                 }
 
                 bool examining = InspectionInputSystem.IsExamineHeld &&
-                    hover.Current != null && targetState.CanExamine;
+                    IsValidUnityObject(hover.Current) &&
+                    targetState.CanExamine;
                 if (examining)
                     SuppressInspectionFooterForHold();
                 else
                     RestoreInspectionFooterAfterHold();
 
-                UpdateInspectionSystemListUi(hover.Loader ??
-                    InspectionVisualSystem.Loader);
-                UpdateInspectionResetHints(hover.Loader, hover.Current,
+                CarLoader loader = IsValidUnityObject(hover.Loader) ?
+                    hover.Loader : InspectionVisualSystem.Loader;
+                if (!IsValidUnityObject(loader))
+                    loader = null;
+                UpdateInspectionVehicleTitleUi(loader, skillLevel);
+                UpdateInspectionSystemListUi(loader);
+                UpdateInspectionResetHints(loader,
+                    IsValidUnityObject(hover.Current) ? hover.Current : null,
                     hover.IsBody, targetState, skillLevel, examining);
             }
 
@@ -62,6 +69,7 @@ namespace Cms21GameplayPlus
                 HideInspectionFooterForModeExit();
                 HideInspectionResetHints();
                 DestroyInspectionSystemList();
+                DestroyInspectionVehicleTitle();
             }
         }
     }

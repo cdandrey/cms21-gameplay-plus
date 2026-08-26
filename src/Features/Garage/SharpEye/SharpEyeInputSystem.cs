@@ -53,14 +53,19 @@ namespace Cms21GameplayPlus
             private static bool UpdateExamineInput(InspectionHoverState hover,
                 InspectionTargetState targetState)
             {
+                if (!IsValidUnityObject(activeExamineHover.Current))
+                    activeExamineHover = new InspectionHoverState();
                 InteractiveObject target = hover.Current;
+                if (!IsValidUnityObject(target)) {
+                    CancelActiveExamineHold();
+                    return false;
+                }
                 if (activeExamineHover.Current != target) {
                     CancelActiveExamineHold();
                     activeExamineHover = hover;
                 }
 
-                if (target == null || !examineHeld ||
-                    !targetState.CanExamine) {
+                if (!examineHeld || !targetState.CanExamine) {
                     InspectionProcessSystem.CancelExamineHold(hover);
                     return false;
                 }
@@ -70,7 +75,7 @@ namespace Cms21GameplayPlus
 
             private static void CancelActiveExamineHold()
             {
-                if (activeExamineHover.Current != null)
+                if (IsValidUnityObject(activeExamineHover.Current))
                     InspectionProcessSystem.CancelExamineHold(
                         activeExamineHover);
                 activeExamineHover = new InspectionHoverState();
@@ -86,12 +91,16 @@ namespace Cms21GameplayPlus
                     return false;
                 }
 
-                CarLoader loader = hover.Loader ?? ResolveInspectionLoader(
-                    raycast);
-                if (loader != null)
+                CarLoader loader = IsValidUnityObject(hover.Loader) ?
+                    hover.Loader : ResolveInspectionLoader(raycast);
+                if (IsValidUnityObject(loader))
                     inspectionResetLoader = loader;
-                else
+                else if (IsValidUnityObject(inspectionResetLoader))
                     loader = inspectionResetLoader;
+                else {
+                    loader = null;
+                    inspectionResetLoader = null;
+                }
 
                 bool vehicleHasProgress =
                     InspectionProcessSystem.HasVehicleProgress(loader);
@@ -104,7 +113,7 @@ namespace Cms21GameplayPlus
                 } else if (!inspectionVehicleResetTriggered) {
                     inspectionVehicleResetHoldProgress += Time.deltaTime;
                     if (inspectionVehicleResetHoldProgress >=
-                        GetSharpEyeHoldSeconds()) {
+                        GetSharpEyeResetHoldSeconds()) {
                         bool changed = InspectionProcessSystem.ResetVehicle(
                             loader);
                         inspectionVehicleResetTriggered = changed;
@@ -126,19 +135,20 @@ namespace Cms21GameplayPlus
                 if (resetAllDown)
                     return false;
 
-                if (activeResetHover.Current == null) {
-                    bool targetHasProgress = hover.Current != null &&
+                if (!IsValidUnityObject(activeResetHover.Current)) {
+                    activeResetHover = new InspectionHoverState();
+                    bool targetHasProgress =
+                        IsValidUnityObject(hover.Current) &&
                         targetState.HasProgress;
                     if (!targetHasProgress ||
-                        (!hover.IsBody && (hover.System == null ||
-                            targetState.Available <= 0)))
+                        (!IsValidUnityObject(hover.Body) &&
+                            (!IsValidUnityObject(hover.System) ||
+                                targetState.Available <= 0)))
                         return false;
 
                     activeResetHover = hover;
                     inspectionSystemResetHoldProgress = 0f;
                     inspectionSystemResetTriggered = false;
-                    LogDiagnostic("inspection reset hold begin target=" +
-                        SafeIoId(activeResetHover.Current));
                 }
 
                 if (inspectionSystemResetTriggered)
@@ -146,7 +156,7 @@ namespace Cms21GameplayPlus
 
                 inspectionSystemResetHoldProgress += Time.deltaTime;
                 if (inspectionSystemResetHoldProgress <
-                    GetSharpEyeHoldSeconds())
+                    GetSharpEyeResetHoldSeconds())
                     return false;
 
                 bool targetChanged = InspectionProcessSystem.ResetTarget(

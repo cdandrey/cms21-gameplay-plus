@@ -33,18 +33,19 @@ namespace Cms21GameplayPlus
                 int skillLevel)
             {
                 InspectionHoverState state = new InspectionHoverState();
-                state.Loader = inspectionSystemsOverlayLoader ??
-                    ResolveInspectionLoader(raycast);
+                state.Loader = InspectionVisualSystem.Loader;
                 if (!inspectionSystemsOverlayActive || skillLevel <= 0 ||
-                    state.Loader == null)
+                    !IsValidUnityObject(state.Loader)) {
+                    state.Loader = null;
                     return state;
+                }
 
                 Vector3 mousePosition = Input.mousePosition;
                 Transform hitTransform =
                     GetInspectionOverlayPointerHitTransform(mousePosition);
                 InteractiveObject system =
                     ResolveInspectionSystemsOverlayPartSystem(hitTransform);
-                if (system != null) {
+                if (IsValidUnityObject(system)) {
                     int examined;
                     int available;
                     int full;
@@ -58,7 +59,7 @@ namespace Cms21GameplayPlus
 
                 InteractiveObject body;
                 if (TryGetBodySelectionHit(raycast, state.Loader,
-                        mousePosition, out body))
+                        mousePosition, out body) && IsValidUnityObject(body))
                     state.Body = body;
                 return state;
             }

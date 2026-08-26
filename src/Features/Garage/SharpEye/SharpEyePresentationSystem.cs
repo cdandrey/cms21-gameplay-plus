@@ -16,11 +16,11 @@ namespace Cms21GameplayPlus
                 if (skillLevel <= 0) {
                     ClearSystemIndicator();
                     SetMouseOverDescription(GetInspectionHintLabel(
-                        "LOC_SharpEyeInspectionUnavailableSkill"));
+                        "LOC_SharpEyeInspectionUnavailableSkill"), true);
                     return;
                 }
 
-                if (hover.System != null) {
+                if (IsValidUnityObject(hover.System)) {
                     SetMouseOverDescription(GetLocalizedSystemName(
                         hover.System));
                     SetInspectionIndicator(hover.System,
@@ -28,7 +28,8 @@ namespace Cms21GameplayPlus
                     return;
                 }
 
-                if (hover.Body != null && hover.Loader != null) {
+                if (IsValidUnityObject(hover.Body) &&
+                    IsValidUnityObject(hover.Loader)) {
                     SetMouseOverDescription(GetBodyDisplayName());
                     SetInspectionIndicator(hover.Body,
                         targetState.Examined, targetState.Available);

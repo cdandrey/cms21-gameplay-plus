@@ -37,41 +37,55 @@ namespace Cms21GameplayPlus
 
             internal static bool IsActive
             {
-                get { return inspectionSystemsOverlayActive; }
+                get {
+                    return inspectionSystemsOverlayActive &&
+                        IsValidUnityObject(inspectionSystemsOverlayLoader);
+                }
             }
 
             internal static CarLoader Loader
             {
-                get { return inspectionSystemsOverlayLoader; }
+                get {
+                    return IsValidUnityObject(inspectionSystemsOverlayLoader) ?
+                        inspectionSystemsOverlayLoader : null;
+                }
             }
 
             internal static void EnsureInitialized(Raycast raycast,
                 int skillLevel)
             {
-                CarLoader loader = inspectionSystemsOverlayLoader ??
-                    ResolveInspectionLoader(raycast);
-                if (loader == null)
-                    return;
-
+                CarLoader loader = ResolveInspectionLoader(raycast);
                 int loaderId;
-                try {
-                    loaderId = loader.GetInstanceID();
-                } catch {
+                if (!TryGetInstanceId(loader, out loaderId)) {
+                    if (inspectionSystemsOverlayActive)
+                        Exit();
                     return;
                 }
-                int activeLoaderId = -1;
-                if (inspectionSystemsOverlayLoader != null) {
-                    try {
-                        activeLoaderId = inspectionSystemsOverlayLoader.
-                            GetInstanceID();
-                    } catch {
-                    }
-                }
 
-                if (inspectionSystemsOverlayActive &&
+                int activeLoaderId;
+                bool activeLoaderValid = TryGetInstanceId(
+                    inspectionSystemsOverlayLoader, out activeLoaderId);
+                if (inspectionSystemsOverlayActive && activeLoaderValid &&
                     activeLoaderId == loaderId &&
                     activeSkillLevel == skillLevel)
                     return;
+
+                if (inspectionSystemsOverlayActive &&
+                    (!activeLoaderValid || activeLoaderId != loaderId)) {
+                    Exit();
+                    SystemSpecificationPartIdsCache.Clear();
+                    SystemRequiredInspectionLevelCache.Clear();
+                    SystemWheelPartsCache.Clear();
+                    SystemPartsCache.Clear();
+                    LoaderPartInstanceIds.Clear();
+                    SystemPassStates.Clear();
+                    BodyPartsCache.Clear();
+                    BodyHighlightTargetsCache.Clear();
+                    BodySelectionSurfacesCache.Clear();
+                    BodyPassStates.Clear();
+                    InspectionSystemsCache.Clear();
+                    SystemNameCache.Clear();
+                }
 
                 ShowInspectionSystemsOverlay(loader, skillLevel);
                 activeSkillLevel = skillLevel;
@@ -97,7 +111,7 @@ namespace Cms21GameplayPlus
                     return;
                 }
 
-                if (hover.System != null) {
+                if (IsValidUnityObject(hover.System)) {
                     ClearBodyHighlight();
                     UpdateEmptySystemHighlight(hover.System,
                         targetState.Completed);
@@ -105,7 +119,8 @@ namespace Cms21GameplayPlus
                 }
 
                 ClearEmptySystemHighlight();
-                if (hover.Body != null && hover.Loader != null) {
+                if (IsValidUnityObject(hover.Body) &&
+                    IsValidUnityObject(hover.Loader)) {
                     ShowBodyHover(hover.Loader, hover.Body,
                         targetState.Completed);
                     return;
@@ -136,28 +151,38 @@ namespace Cms21GameplayPlus
                     InteractiveObject system = null;
                     for (int index = 0; index < parts.Count; index++) {
                         PartScript part = parts[index];
-                        if (part == null)
+                        if (!IsValidUnityObject(part))
                             continue;
-                        try {
-                            if (inspectionSystemsOverlaySystemByPartId.
-                                TryGetValue(part.GetInstanceID(), out system) &&
-                                system != null)
-                                break;
-                        } catch {
-                        }
+                        int partInstanceId;
+                        if (TryGetInstanceId(part, out partInstanceId) &&
+                            inspectionSystemsOverlaySystemByPartId.TryGetValue(
+                                partInstanceId, out system) &&
+                            IsValidUnityObject(system))
+                            break;
                     }
-                    if (system == null)
+                    if (!IsValidUnityObject(system))
                         continue;
 
                     SystemPassState state = GetSystemPassState(system);
                     for (int index = 0; index < parts.Count; index++) {
                         PartScript part = parts[index];
-                        if (part == null)
+                        if (!IsValidUnityObject(part))
                             continue;
+                        int partInstanceId;
+                        bool examined = TryGetInstanceId(part,
+                            out partInstanceId) && state != null &&
+                            state.ExaminedPartInstanceIds.Contains(
+                                partInstanceId);
                         string partId = SafePartId(part);
                         if (IsDependentVisualPart(system, partId)) {
-                            SetInspectionSystemsOverlayInstalledPartColor(part,
-                                false);
+                            if (IsReservoirCapPartId(partId)) {
+                                SetInspectionSystemsOverlayDependentCapColor(
+                                    part, IsDependentAnchorExamined(system,
+                                        partId));
+                            } else {
+                                SetInspectionSystemsOverlayInstalledPartColor(
+                                    part, examined);
+                            }
                             continue;
                         }
                         if (IsInspectionSystemsOverlayMissingPart(part)) {
@@ -167,13 +192,6 @@ namespace Cms21GameplayPlus
                             continue;
                         }
 
-                        bool examined = false;
-                        try {
-                            examined = state != null &&
-                                state.ExaminedPartInstanceIds.Contains(
-                                    part.GetInstanceID());
-                        } catch {
-                        }
                         SetInspectionSystemsOverlayInstalledPartColor(part,
                             examined);
                     }
@@ -183,7 +201,8 @@ namespace Cms21GameplayPlus
             internal static bool IsDependentVisualPart(
                 InteractiveObject system, string partId)
             {
-                if (system == null || string.IsNullOrEmpty(partId))
+                if (!IsValidUnityObject(system) ||
+                    string.IsNullOrEmpty(partId))
                     return false;
                 return string.Equals(partId, EngineOilDipstickPartId,
                         StringComparison.OrdinalIgnoreCase) ||
@@ -198,7 +217,7 @@ namespace Cms21GameplayPlus
                 InteractiveObject system, int skillLevel,
                 HashSet<int> solidHighlighted)
             {
-                if (system == null || solidHighlighted == null)
+                if (!IsValidUnityObject(system) || solidHighlighted == null)
                     return;
 
                 string engineBlockPartId = GetEngineBlockPartId(system);
@@ -217,7 +236,7 @@ namespace Cms21GameplayPlus
 
                 for (int index = 0; index < parts.Length; index++) {
                     PartScript part = parts[index];
-                    if (part == null)
+                    if (!IsValidUnityObject(part))
                         continue;
                     string partId = SafePartId(part);
                     if (!IsDependentVisualPart(system, partId))
@@ -246,6 +265,11 @@ namespace Cms21GameplayPlus
 
                     AddInspectionSystemsOverlayInstalledPart(part, false,
                         solidHighlighted);
+                    if (IsReservoirCapPartId(partId)) {
+                        SetInspectionSystemsOverlayDependentXrayPart(part);
+                        SetInspectionSystemsOverlayDependentCapColor(part,
+                            IsDependentAnchorExamined(system, partId));
+                    }
                     ShowInspectionSystemsOverlayDependentTransform(
                         part.transform);
                     AddInspectionSystemsOverlayPreviewPart(system, part);
@@ -254,7 +278,8 @@ namespace Cms21GameplayPlus
 
             internal static void HideUnavailablePart(PartScript part)
             {
-                if (part == null)
+                if (!IsValidUnityObject(part) ||
+                    !IsValidUnityObject(part.transform))
                     return;
                 HideInspectionSystemsOverlayUnavailableTransform(part.transform);
                 HideDependentCollection(ReadMember(part, "MountObjects"));
@@ -278,13 +303,34 @@ namespace Cms21GameplayPlus
                 if (value == null)
                     return null;
                 Transform transform = value as Transform;
-                if (transform != null)
+                if (IsValidUnityObject(transform))
                     return transform;
                 GameObject gameObject = value as GameObject;
-                if (gameObject != null)
+                if (IsValidUnityObject(gameObject) &&
+                    IsValidUnityObject(gameObject.transform))
                     return gameObject.transform;
                 Component component = value as Component;
-                return component != null ? component.transform : null;
+                return IsValidUnityObject(component) &&
+                    IsValidUnityObject(component.transform) ?
+                    component.transform : null;
+            }
+
+            internal static bool IsReservoirCapPartId(string partId)
+            {
+                return string.Equals(partId, WasherReservoirCapPartId,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(partId, BrakeServoCapPartId,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(partId, RadiatorCCapPartId,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(partId, CoolantCap1PartId,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(partId, CoolantCap2PartId,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(partId, CoolantCap3PartId,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(partId, PowerSteeringCapPartId,
+                        StringComparison.OrdinalIgnoreCase);
             }
 
             private static string GetFixedDependentAnchorPartId(string partId)
@@ -311,6 +357,45 @@ namespace Cms21GameplayPlus
                         StringComparison.OrdinalIgnoreCase))
                     return PowerSteeringReservoirPartId;
                 return null;
+            }
+
+            internal static bool IsDependentAnchorExamined(
+                InteractiveObject system, string dependentPartId)
+            {
+                if (system == null || string.IsNullOrEmpty(dependentPartId))
+                    return false;
+                string anchorPartId = GetFixedDependentAnchorPartId(
+                    dependentPartId);
+                if (string.IsNullOrEmpty(anchorPartId))
+                    return false;
+
+                SystemPassState state = GetSystemPassState(system);
+                if (state == null)
+                    return false;
+
+                List<PartScript> parts = GetSystemParts(system);
+                for (int index = 0; index < parts.Count; index++) {
+                    PartScript anchor = parts[index];
+                    if (anchor == null || IsInspectionLogicallyUnmountedPart(
+                            anchor) || !string.Equals(SafePartId(anchor),
+                            anchorPartId, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    int anchorInstanceId;
+                    if (TryGetInstanceId(anchor, out anchorInstanceId) &&
+                        state.ExaminedPartInstanceIds.Contains(
+                            anchorInstanceId))
+                        return true;
+                }
+
+                List<string> specification = GetSystemSpecificationPartIds(
+                    system);
+                for (int slot = 0; slot < specification.Count; slot++) {
+                    if (string.Equals(specification[slot], anchorPartId,
+                            StringComparison.OrdinalIgnoreCase) &&
+                        state.ExaminedMissingSlots.Contains(slot))
+                        return true;
+                }
+                return false;
             }
 
             private static int GetDependentAnchorLevel(
@@ -416,17 +501,18 @@ namespace Cms21GameplayPlus
         private static CarLoader ResolveInspectionLoader(Raycast raycast)
         {
             CarLoader loader = GetHoveredCarLoader(raycast);
-            if (loader != null)
+            if (IsValidUnityObject(loader))
                 return loader;
             if (raycast != null) {
                 try {
                     loader = raycast.prevCarLoader;
-                    if (loader != null)
+                    if (IsValidUnityObject(loader))
                         return loader;
                 } catch {
                 }
             }
-            return inspectionResetLoader;
+            return IsValidUnityObject(inspectionResetLoader) ?
+                inspectionResetLoader : null;
         }
     }
 }

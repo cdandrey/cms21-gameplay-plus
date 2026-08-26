@@ -1,4 +1,4 @@
-using System.Globalization;
+using System;
 using UnityEngine;
 
 #if NET6_0_OR_GREATER
@@ -14,6 +14,7 @@ namespace Cms21GameplayPlus
         private static class NativeInspectionModeReplacement
         {
             private static int lastTickFrame = -1;
+            private static bool failSafeExitPending;
             private static bool hasReturnMode;
             private static gameMode returnMode;
             private static int proximityLoaderId = -1;
@@ -24,8 +25,10 @@ namespace Cms21GameplayPlus
 
             internal static void OnGameModeChanged(gameMode currentMode)
             {
-                if (!IsInspectionSceneActive())
+                if (!IsInspectionSceneActive()) {
+                    failSafeExitPending = false;
                     return;
+                }
 
                 bool wasActive = examineModeSessionActive;
                 bool active = IsInspectionMode(currentMode);
@@ -34,18 +37,21 @@ namespace Cms21GameplayPlus
                     hasReturnMode = true;
                 }
                 examineModeSessionActive = active;
-                LogDiagnostic("inspection mode replacement current=" +
-                    currentMode.ToString() + " wasActive=" +
-                    wasActive.ToString() + " active=" +
-                    examineModeSessionActive.ToString());
                 indicatorDirty = true;
 
-                if (!wasActive && examineModeSessionActive) {
-                    BeginSession();
-                    return;
+                try {
+                    if (!wasActive && examineModeSessionActive) {
+                        BeginSession();
+                        return;
+                    }
+                    if (wasActive && !examineModeSessionActive)
+                        EndSession();
+                } catch {
+                    failSafeExitPending = examineModeSessionActive;
+                    if (!failSafeExitPending)
+                        examineModeSessionActive = false;
+                    capturedExamineSystem = null;
                 }
-                if (wasActive && !examineModeSessionActive)
-                    EndSession();
             }
 
             internal static bool ShouldRunNativeRaycast(Raycast raycast)
@@ -60,50 +66,84 @@ namespace Cms21GameplayPlus
 
             internal static void Tick(Raycast raycast)
             {
-                if (!IsInspectionSceneActive() || !examineModeSessionActive ||
-                    !IsExamineGarageModeActive()) {
-                    lastTickFrame = -1;
-                    return;
-                }
-                if (lastTickFrame == Time.frameCount)
-                    return;
-                lastTickFrame = Time.frameCount;
+                try {
+                    if (failSafeExitPending) {
+                        CompleteFailSafeExit();
+                        return;
+                    }
+                    if (!IsInspectionSceneActive() ||
+                        !examineModeSessionActive ||
+                        !IsExamineGarageModeActive()) {
+                        lastTickFrame = -1;
+                        return;
+                    }
+                    if (lastTickFrame == Time.frameCount)
+                        return;
+                    lastTickFrame = Time.frameCount;
 
-                int skillLevel = GetInspectionSkillLevel();
-                InspectionVisualSystem.EnsureInitialized(raycast, skillLevel);
-                if (!InspectionVisualSystem.IsActive) {
+                    int skillLevel = GetInspectionSkillLevel();
+                    InspectionVisualSystem.EnsureInitialized(raycast,
+                        skillLevel);
+                    if (!InspectionVisualSystem.IsActive) {
+                        capturedExamineSystem = null;
+                        InspectionInputSystem.Reset();
+                        InspectionVisualSystem.ClearHover();
+                        InspectionUiSystem.Tick(new InspectionHoverState(),
+                            new InspectionTargetState(), skillLevel);
+                        InspectionPresentationSystem.Clear();
+                        return;
+                    }
+                    if (TryExitForViewOrDistance(
+                            InspectionVisualSystem.Loader))
+                        return;
+
+                    InspectionHoverState hover = InspectionHoverSystem.Resolve(
+                        raycast, skillLevel);
+                    capturedExamineSystem = hover.System;
+                    InspectionTargetState targetState =
+                        InspectionProcessSystem.GetTargetState(hover,
+                            skillLevel);
+                    if (InspectionInputSystem.Tick(raycast, hover, targetState,
+                            skillLevel)) {
+                        targetState = InspectionProcessSystem.GetTargetState(
+                            hover, skillLevel);
+                        InspectionVisualSystem.SyncInspectionState();
+                        InspectionVisualSystem.ClearHover();
+                    }
+                    InspectionVisualSystem.ApplyHover(hover, targetState,
+                        skillLevel);
+                    InspectionPresentationSystem.Update(hover, targetState,
+                        skillLevel);
+                    InspectionUiSystem.Tick(hover, targetState, skillLevel);
+                } catch {
+                    if (failSafeExitPending) {
+                        failSafeExitPending = false;
+                        examineModeSessionActive = false;
+                        capturedExamineSystem = null;
+                        return;
+                    }
+                    RequestFailSafeExit();
+                }
+            }
+
+            private static void RequestFailSafeExit()
+            {
+                failSafeExitPending = true;
+                capturedExamineSystem = null;
+                lastTickFrame = -1;
+            }
+
+            private static void CompleteFailSafeExit()
+            {
+                failSafeExitPending = false;
+                GameMode mode = GameMode.Get();
+                gameMode target;
+                if (!TryGetExitTarget(mode, out target)) {
+                    examineModeSessionActive = false;
                     capturedExamineSystem = null;
-                    InspectionInputSystem.Reset();
-                    InspectionVisualSystem.ClearHover();
-                    InspectionUiSystem.Tick(new InspectionHoverState(),
-                        new InspectionTargetState(), skillLevel);
-                    InspectionPresentationSystem.Clear();
                     return;
                 }
-                if (TryExitForDistance(InspectionVisualSystem.Loader))
-                    return;
-
-                InspectionHoverState hover = InspectionHoverSystem.Resolve(
-                    raycast, skillLevel);
-                capturedExamineSystem = hover.System;
-                InspectionTargetState targetState =
-                    InspectionProcessSystem.GetTargetState(hover, skillLevel);
-                LogInspectionOverlayRaycastProbe(raycast,
-                    raycast != null ? raycast.iO : null, hover.System,
-                    hover.Body, hover.Current);
-
-                if (InspectionInputSystem.Tick(raycast, hover, targetState,
-                        skillLevel)) {
-                    targetState = InspectionProcessSystem.GetTargetState(
-                        hover, skillLevel);
-                    InspectionVisualSystem.SyncInspectionState();
-                    InspectionVisualSystem.ClearHover();
-                }
-                InspectionVisualSystem.ApplyHover(hover, targetState,
-                    skillLevel);
-                InspectionPresentationSystem.Update(hover, targetState,
-                    skillLevel);
-                InspectionUiSystem.Tick(hover, targetState, skillLevel);
+                mode.SetCurrentMode(target);
             }
 
             internal static bool ShouldAllowNativeMouseOver()
@@ -112,19 +152,18 @@ namespace Cms21GameplayPlus
                     !examineModeSessionActive || !IsExamineGarageModeActive();
             }
 
-            private static bool TryExitForDistance(CarLoader loader)
+            private static bool TryExitForViewOrDistance(CarLoader loader)
             {
-                if (loader == null || !EnsureProximity(loader) ||
-                    proximityRoot == null)
+                if (!IsValidUnityObject(loader) || !EnsureProximity(loader) ||
+                    !IsValidUnityObject(proximityRoot))
                     return false;
 
-                Camera camera = bodySelectionCamera;
-                if (camera == null) {
-                    camera = Camera.main;
-                    bodySelectionCamera = camera;
-                }
-                if (camera == null)
+                Camera camera = IsValidUnityObject(bodySelectionCamera) ?
+                    bodySelectionCamera : Camera.main;
+                if (!IsValidUnityObject(camera) ||
+                    !IsValidUnityObject(camera.transform))
                     return false;
+                bodySelectionCamera = camera;
 
                 Vector3 position = proximityRoot.InverseTransformPoint(
                     camera.transform.position);
@@ -132,39 +171,77 @@ namespace Cms21GameplayPlus
                 float dx = position.x - nearest.x;
                 float dz = position.z - nearest.z;
                 float distance = Mathf.Sqrt(dx * dx + dz * dz);
-                if (distance <= proximityExitDistance)
+                bool visible = IsProximityBoundsVisible(camera, position);
+                if (visible && distance <= proximityExitDistance)
                     return false;
 
                 GameMode mode = GameMode.Get();
-                if (mode == null)
-                    return false;
                 gameMode target;
-                if (hasReturnMode) {
-                    target = returnMode;
-                } else {
-                    target = mode.GetPreviousMode();
-                    if (IsInspectionMode(target) || IsTransientUiMode(target))
-                        return false;
-                }
+                if (!TryGetExitTarget(mode, out target))
+                    return false;
 
-                LogDiagnostic("inspection distance exit car=" +
-                    SafeLoaderName(loader) + " distance=" +
-                    distance.ToString("0.00", CultureInfo.InvariantCulture) +
-                    " width=" + proximityExitDistance.ToString("0.00",
-                        CultureInfo.InvariantCulture) + " mode=" +
-                    target.ToString());
                 mode.SetCurrentMode(target);
                 return true;
+            }
+
+            private static bool IsProximityBoundsVisible(Camera camera,
+                Vector3 cameraLocalPosition)
+            {
+                if (!IsValidUnityObject(camera) ||
+                    !IsValidUnityObject(proximityRoot))
+                    return true;
+                if (proximityLocalBounds.Contains(cameraLocalPosition))
+                    return true;
+
+                Vector3 min = proximityLocalBounds.min;
+                Vector3 max = proximityLocalBounds.max;
+                Vector3 center = proximityLocalBounds.center;
+                const float margin = 0.03f;
+                for (int x = 0; x < 3; x++) {
+                    float localX = x == 0 ? min.x :
+                        (x == 1 ? center.x : max.x);
+                    for (int y = 0; y < 3; y++) {
+                        float localY = y == 0 ? min.y :
+                            (y == 1 ? center.y : max.y);
+                        for (int z = 0; z < 3; z++) {
+                            float localZ = z == 0 ? min.z :
+                                (z == 1 ? center.z : max.z);
+                            Vector3 world = proximityRoot.TransformPoint(
+                                new Vector3(localX, localY, localZ));
+                            Vector3 viewport = camera.WorldToViewportPoint(world);
+                            if (viewport.z <= camera.nearClipPlane)
+                                continue;
+                            if (viewport.x >= -margin &&
+                                viewport.x <= 1f + margin &&
+                                viewport.y >= -margin &&
+                                viewport.y <= 1f + margin)
+                                return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            private static bool TryGetExitTarget(GameMode mode,
+                out gameMode target)
+            {
+                target = default(gameMode);
+                if (mode == null)
+                    return false;
+                if (hasReturnMode) {
+                    target = returnMode;
+                    return true;
+                }
+                target = mode.GetPreviousMode();
+                return !IsInspectionMode(target) &&
+                    !IsTransientUiMode(target);
             }
 
             private static bool EnsureProximity(CarLoader loader)
             {
                 int loaderId;
-                try {
-                    loaderId = loader.GetInstanceID();
-                } catch {
+                if (!TryGetInstanceId(loader, out loaderId))
                     return false;
-                }
                 if (proximityReady && proximityLoaderId == loaderId)
                     return true;
 
@@ -175,7 +252,7 @@ namespace Cms21GameplayPlus
                 } catch {
                     root = loader.transform;
                 }
-                if (root == null)
+                if (!IsValidUnityObject(root))
                     return false;
 
                 Bounds localBounds = new Bounds();
@@ -183,7 +260,8 @@ namespace Cms21GameplayPlus
                 var surfaces = GetBodySelectionSurfaces(loader);
                 for (int index = 0; index < surfaces.Count; index++) {
                     BodySelectionSurface surface = surfaces[index];
-                    if (surface == null || surface.Collider == null)
+                    if (surface == null ||
+                        !IsValidUnityObject(surface.Collider))
                         continue;
                     EncapsulateLocalBounds(root, surface.Collider.bounds,
                         ref localBounds, ref hasBounds);
@@ -193,7 +271,7 @@ namespace Cms21GameplayPlus
                         root.GetComponentsInChildren<Renderer>(true);
                     for (int index = 0; index < renderers.Length; index++) {
                         Renderer renderer = renderers[index];
-                        if (renderer != null)
+                        if (IsValidUnityObject(renderer))
                             EncapsulateLocalBounds(root, renderer.bounds,
                                 ref localBounds, ref hasBounds);
                     }
@@ -209,11 +287,8 @@ namespace Cms21GameplayPlus
                 proximityLoaderId = loaderId;
                 proximityRoot = root;
                 proximityLocalBounds = localBounds;
-                proximityExitDistance = width;
+                proximityExitDistance = width * 0.75f;
                 proximityReady = true;
-                LogDiagnostic("inspection distance guard car=" +
-                    SafeLoaderName(loader) + " width=" +
-                    width.ToString("0.00", CultureInfo.InvariantCulture));
                 return true;
             }
 
@@ -257,6 +332,7 @@ namespace Cms21GameplayPlus
 
             private static void BeginSession()
             {
+                failSafeExitPending = false;
                 lastTickFrame = -1;
                 ResetProximity();
                 InspectionInputSystem.Reset();
@@ -265,20 +341,19 @@ namespace Cms21GameplayPlus
                 BodyHighlightTargetsCache.Clear();
                 BodySelectionSurfacesCache.Clear();
                 InspectionSystemsCache.Clear();
+                SystemPartsCache.Clear();
                 SystemWheelPartsCache.Clear();
                 bodySelectionCamera = null;
-                ResetInspectionOverlayRaycastDiagnostics();
                 if (inspectionResetHintSource == null)
                     inspectionResetHintSourceSearchAttempted = false;
                 cachedInspectionSkillLevel = -1;
                 cachedInspectionSkillId = null;
-                inspectionSkillDiagnosticsLogged = false;
                 inspectionSystemListDirty = true;
                 ResetInspectionVehicleProgressCache();
                 HideNativeExamineHint();
                 InspectionUiSystem.OnEnter();
                 InspectionPresentationSystem.Clear();
-                GetInspectionSkillLevel();
+                int skillLevel = GetInspectionSkillLevel();
                 InspectionVisualSystem.ClearHover();
             }
 

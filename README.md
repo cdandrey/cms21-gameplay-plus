@@ -135,8 +135,15 @@ depend on the character's distance from the system. When several systems overlap
 lowest priority and is selected only when no inspection system is under the pointer. The hovered
 system supplies the displayed name, progress counter and outline target. Hold the left mouse button
 to examine it, hold `Left Alt` to reset that target, hold `Space` to reset the vehicle inspection, and
-press `Tab` to show or hide the systems table. Exhaust and downpipe systems become available at
-level 3.
+press `Tab` to show or hide the systems table. The table lists each system in inspection order, shows
+its **Available / total** part count and completion percentage, and keeps the compact number/count
+columns visually unobtrusive. At skill levels 1-6 a top panel beside the Examine Mode badge shows
+the vehicle name and total inspection percentage across all inspectable parts; its background follows
+the actual text width instead of reserving a fixed-width block. Examination hold time is
+0.95/0.85/0.75/0.60/0.45/0.25 seconds at Sharp Eye levels 1-6. Examine Mode also exits
+when the active vehicle
+leaves the camera view or the player moves beyond the reduced proximity limit. Exhaust and downpipe
+systems become available at level 3.
 
 The shopping list is prepared for the selected system. Missing configured parts participate in the
 same replacement calculation as installed parts, while compatible 100% parts already available in
@@ -200,7 +207,8 @@ Current templates and UI manifest:
 
 - `configs/CMS21GameplayPlus.cfg` — primary feature switches;
 - `configs/CMS21GameplayPlus.ui-settings.json` — in-game settings groups, labels and metadata;
-- `configs/Repairability.cfg` — custom repairability groups and overrides.
+- `configs/Repairability.cfg` — custom repairability groups and overrides;
+- `configs/SharpEyeInspection.cfg` — Sharp Eye inspection levels and per-level speed bonuses.
 
 At runtime they are installed under:
 
@@ -238,7 +246,8 @@ cms21-gameplay-plus/
 ├─ configs/
 │  ├─ CMS21GameplayPlus.cfg
 │  ├─ CMS21GameplayPlus.ui-settings.json
-│  └─ Repairability.cfg
+│  ├─ Repairability.cfg
+│  └─ SharpEyeInspection.cfg
 ├─ libs/                    # local reference DLLs, not tracked by Git
 ├─ scripts/
 │  ├─ build.ps1

@@ -6,7 +6,14 @@
   "LOC_SharpEyeAddedToShoppingList": "Добавлено в список",
   "LOC_SharpEyeShowSystems": "Показать таблицу систем",
   "LOC_SharpEyeHideSystems": "Скрыть таблицу систем",
+  "LOC_SharpEyeVehicleProgressTitle": "{0}. <size={2}>[ОСМОТРЕНО {1}%]</size>",
   "LOC_SharpEyeInspectionUnavailableSkill": "Осмотр систем недоступен. Улучшите навык «Острое зрение».",
+  "LOC_SharpEyeSkillUnlock1": "Открывает осмотр кузова и салона.",
+  "LOC_SharpEyeSkillUnlock2": "Открывает осмотр простых внешних систем.",
+  "LOC_SharpEyeSkillUnlock3": "Открывает осмотр трансмиссии и центральных элементов подвески.",
+  "LOC_SharpEyeSkillUnlock4": "Открывает осмотр внешних элементов подвески колёс.",
+  "LOC_SharpEyeSkillUnlock5": "Открывает осмотр глубоких элементов подвески и внешних узлов двигателя.",
+  "LOC_SharpEyeSkillUnlock6": "Открывает осмотр внутренних узлов двигателя.",
   "LOC_SharpEyeSystemsProgress": "Доступно для полного осмотра: {1}, осмотрено: {0}",
   "LOC_SharpEyeSystemInspected": "Осмотрено",
   "LOC_SharpEyeSystemNotInspected": "Не осмотрено",
@@ -18,6 +25,6 @@
   "LOC_SharpEyeSuspensionFrontCenter": "Передняя подвеска",
   "LOC_SharpEyeSuspensionRearCenter": "Задняя подвеска",
   "LOC_SharpEyeSystemHeaderName": "Система",
-  "LOC_SharpEyeSystemHeaderMaximum": "Макс.",
-  "LOC_SharpEyeSystemHeaderProgress": "Прогресс"
+  "LOC_SharpEyeSystemHeaderAvailable": "Доступно\n/ всего",
+  "LOC_SharpEyeSystemHeaderProgress": "%"
 }

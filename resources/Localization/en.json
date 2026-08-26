@@ -6,7 +6,14 @@
   "LOC_SharpEyeAddedToShoppingList": "Added to shopping list",
   "LOC_SharpEyeShowSystems": "Show systems table",
   "LOC_SharpEyeHideSystems": "Hide systems table",
+  "LOC_SharpEyeVehicleProgressTitle": "{0}. <size={2}>[INSPECTED {1}%]</size>",
   "LOC_SharpEyeInspectionUnavailableSkill": "System inspection unavailable. Improve the Sharp Eye skill.",
+  "LOC_SharpEyeSkillUnlock1": "Unlocks inspection of the body and interior.",
+  "LOC_SharpEyeSkillUnlock2": "Unlocks inspection of simple external systems.",
+  "LOC_SharpEyeSkillUnlock3": "Unlocks inspection of the drivetrain and central suspension components.",
+  "LOC_SharpEyeSkillUnlock4": "Unlocks inspection of external wheel-suspension components.",
+  "LOC_SharpEyeSkillUnlock5": "Unlocks inspection of deep suspension and external engine components.",
+  "LOC_SharpEyeSkillUnlock6": "Unlocks inspection of internal engine components.",
   "LOC_SharpEyeSystemsProgress": "Available for full inspection: {1}, inspected: {0}",
   "LOC_SharpEyeSystemInspected": "Inspected",
   "LOC_SharpEyeSystemNotInspected": "Not inspected",
@@ -18,6 +25,6 @@
   "LOC_SharpEyeSuspensionFrontCenter": "Front Suspension",
   "LOC_SharpEyeSuspensionRearCenter": "Rear Suspension",
   "LOC_SharpEyeSystemHeaderName": "System",
-  "LOC_SharpEyeSystemHeaderMaximum": "Max.",
-  "LOC_SharpEyeSystemHeaderProgress": "Progress"
+  "LOC_SharpEyeSystemHeaderAvailable": "Available\n/ total",
+  "LOC_SharpEyeSystemHeaderProgress": "%"
 }
