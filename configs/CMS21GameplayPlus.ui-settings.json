@@ -31,6 +31,36 @@
         "Медленно",
         "Дефолтно"
       ]
+    },
+    {
+      "id": "WalkingSpeedLevel",
+      "ids": [
+        "Level0",
+        "Level1",
+        "Level2",
+        "Level3",
+        "Level4",
+        "Level5",
+        "Level6"
+      ],
+      "en": [
+        "Level 0",
+        "Level 1",
+        "Level 2",
+        "Level 3",
+        "Level 4",
+        "Level 5",
+        "Level 6"
+      ],
+      "ru": [
+        "Уровень 0",
+        "Уровень 1",
+        "Уровень 2",
+        "Уровень 3",
+        "Уровень 4",
+        "Уровень 5",
+        "Уровень 6"
+      ]
     }
   ],
   "groups": [
@@ -186,6 +216,30 @@
       "order": 10,
       "nameKey": "LOC_SettingModifyRepairGroupsName",
       "descriptionKey": "LOC_SettingModifyRepairGroupsDescription"
+    },
+    {
+      "id": "FID_SpecializedRepairSkills",
+      "key": "specializedRepairSkills",
+      "group": "gameplay",
+      "type": "boolean",
+      "default": true,
+      "applyMode": "immediate",
+      "order": 15,
+      "nameKey": "LOC_SettingSpecializedRepairSkillsName",
+      "descriptionKey": "LOC_SettingSpecializedRepairSkillsDescription"
+    },
+    {
+      "id": "FID_WalkingSpeedLevel",
+      "key": "walkingSpeedLevel",
+      "group": "gameplay",
+      "type": "enum",
+      "enum": "WalkingSpeedLevel",
+      "default": "Level6",
+      "applyMode": "immediate",
+      "order": 16,
+      "nameKey": "LOC_SettingWalkingSpeedLevelName",
+      "descriptionKey": "LOC_SettingWalkingSpeedLevelDescription",
+      "indicatorSwitchKey": "specializedRepairSkills"
     },
     {
       "id": "FID_AllowBrakeLatheFixDrumBrake",
@@ -353,6 +407,10 @@
       "LOC_SettingBypassEcuTuningMinigameDescription": "Complete ECU tuning after the first tuning adjustment.",
       "LOC_SettingModifyRepairGroupsName": "Enable part repairability modifiers",
       "LOC_SettingModifyRepairGroupsDescription": "Apply Repairability.cfg rules that change the repair groups of configured parts.",
+      "LOC_SettingSpecializedRepairSkillsName": "Specialized repair skills",
+      "LOC_SettingSpecializedRepairSkillsDescription": "Replace the native walking-speed skill with six independent repair specializations; specialization requirements follow Repairability.cfg groups.",
+      "LOC_SettingWalkingSpeedLevelName": "Walking speed level",
+      "LOC_SettingWalkingSpeedLevelDescription": "Set the walking-speed level used while specialized repair skills are enabled. Level 0 keeps the native saved progression.",
       "LOC_SettingAllowBrakeLatheFixDrumBrakeName": "Repair brake drums on the brake lathe",
       "LOC_SettingAllowBrakeLatheFixDrumBrakeDescription": "Allow supported brake drums to be repaired on the brake lathe.",
       "LOC_SettingAllowBrakeLatheFixGearsName": "Repair gears on the brake lathe",
@@ -406,6 +464,10 @@
       "LOC_SettingBypassEcuTuningMinigameDescription": "Завершать настройку ECU после первого изменения значения.",
       "LOC_SettingModifyRepairGroupsName": "Включить модификаторы ремонтопригодности деталей",
       "LOC_SettingModifyRepairGroupsDescription": "Применять правила Repairability.cfg, изменяющие ремонтные группы указанных деталей.",
+      "LOC_SettingSpecializedRepairSkillsName": "Специализированные навыки ремонта",
+      "LOC_SettingSpecializedRepairSkillsDescription": "Заменить штатный навык ускорения ходьбы шестью независимыми специализациями ремонта; требования специализаций определяются группами Repairability.cfg.",
+      "LOC_SettingWalkingSpeedLevelName": "Уровень скорости ходьбы",
+      "LOC_SettingWalkingSpeedLevelDescription": "Задать уровень скорости ходьбы при включённых специализированных навыках ремонта. Уровень 0 сохраняет штатную прокачку.",
       "LOC_SettingAllowBrakeLatheFixDrumBrakeName": "Ремонт тормозных барабанов на токарном станке",
       "LOC_SettingAllowBrakeLatheFixDrumBrakeDescription": "Разрешить ремонт поддерживаемых тормозных барабанов на токарном станке.",
       "LOC_SettingAllowBrakeLatheFixGearsName": "Ремонт шестерен на токарном станке",

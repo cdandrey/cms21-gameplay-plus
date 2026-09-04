@@ -28,226 +28,433 @@ namespace Cms21GameplayPlus
 
     public static class RepairabilityManager
     {
+        internal const int RepairLevelMask = 0xFF;
+        internal const int SpecializationShift = 8;
+        internal const int SpecializationMask = 0x3F << SpecializationShift;
+        internal const int WelderMask = 1 << 8;
+        internal const int TurnerMask = 1 << 9;
+        internal const int ElectricianMask = 1 << 10;
+        internal const int CompositeMask = 1 << 11;
+        internal const int GlazierMask = 1 << 12;
+        internal const int TailorMask = 1 << 13;
+
         private const int MaximumSupportedRepairGroup = 7;
         private const string NonRepairableGroupName = "NonRepairable";
         private const string ForcedRepairabilityGroupPrefix = "Repairability";
+        private const string RepairStationLatheGroupName = "RepairStationLathe";
+        private const string RepairStationWelderGroupName = "RepairStationWelder";
+
+        private sealed class PartRequirementDefinition
+        {
+            public bool NonRepairable;
+            public int ForcedRepairLevel;
+            public bool HasFunctionalGroup;
+            public int FunctionalRepairGroup = -1;
+            public int Specializations;
+        }
+
         private static bool applied;
+        private static bool repairRequirementsLoaded;
+        private static readonly Dictionary<string, int> RepairRequirements =
+            new Dictionary<string, int>(StringComparer.Ordinal);
         private static Dictionary<string, int> defaultBrakeLatheRepairGroups;
 
         public static bool CustomRepairabilityActive { get; private set; }
         public static bool BrakeDrumLatheAvailable { get; private set; } = true;
 
-        public static bool ApplyConfiguredRepairGroups() {
+        internal static int GetRepairRequirementsMask(string partID,
+            GameInventory inventory)
+        {
+            if (string.IsNullOrEmpty(partID) || !repairRequirementsLoaded)
+                return 0;
+
+            int requirements;
+            if (RepairRequirements.TryGetValue(partID, out requirements))
+                return requirements;
+            if (inventory == null || !inventory.ExistsInPartProperty(partID))
+                return 0;
+
+            PartProperty property = inventory.GetItemProperty(partID);
+            return property != null
+                ? GetRepairLevelRequirementMask(property.RepairGroup) : 0;
+        }
+
+        internal static int GetRequiredRepairLevel(int requirementsMask)
+        {
+            int levelMask = requirementsMask & RepairLevelMask;
+            if ((levelMask & 1) != 0)
+                return 0;
+            for (int level = 1; level <= MaximumSupportedRepairGroup; level++) {
+                if ((levelMask & (1 << level)) != 0)
+                    return level;
+            }
+            return 0;
+        }
+
+        internal static bool IsRepairLevelSatisfied(int requirementsMask,
+            int restorerLevel)
+        {
+            int required = requirementsMask & RepairLevelMask;
+            if (required == 0)
+                return true;
+            return (required & GetRestorerCapabilityMask(restorerLevel)) != 0;
+        }
+
+        internal static bool AreSpecializationsSatisfied(int requirementsMask,
+            int unlockedSpecializations)
+        {
+            int required = requirementsMask & SpecializationMask;
+            return (unlockedSpecializations & required) == required;
+        }
+
+        internal static bool AreRepairRequirementsSatisfied(
+            int requirementsMask, int restorerLevel,
+            int unlockedSpecializations)
+        {
+            return IsRepairLevelSatisfied(requirementsMask, restorerLevel) &&
+                AreSpecializationsSatisfied(requirementsMask,
+                    unlockedSpecializations);
+        }
+
+        internal static int GetSpecializationMask(int requirementsMask)
+        {
+            return requirementsMask & SpecializationMask;
+        }
+
+        internal static int GetSpecializationSkillMask(int skill)
+        {
+            return skill >= 1 && skill <= 6
+                ? 1 << (SpecializationShift + skill - 1) : 0;
+        }
+
+        private static int GetRestorerCapabilityMask(int level)
+        {
+            if (level <= 0)
+                return 0;
+            if (level > MaximumSupportedRepairGroup)
+                level = MaximumSupportedRepairGroup;
+            return ((1 << (level + 1)) - 1) & ~1;
+        }
+
+        private static int GetRepairLevelRequirementMask(int level)
+        {
+            if (level <= 0)
+                return 1;
+            if (level > MaximumSupportedRepairGroup)
+                level = MaximumSupportedRepairGroup;
+            int current = GetRestorerCapabilityMask(level);
+            int previous = GetRestorerCapabilityMask(level - 1);
+            return current & ~previous;
+        }
+
+        private static Dictionary<string, PartRequirementDefinition>
+            BuildRequirementDefinitions(RepairabilityFileConfig config,
+            out int duplicateFunctionalAssignments, out int invalidGroups)
+        {
+            Dictionary<string, PartRequirementDefinition> definitions =
+                new Dictionary<string, PartRequirementDefinition>(
+                    StringComparer.Ordinal);
+            duplicateFunctionalAssignments = 0;
+            invalidGroups = 0;
+            if (config == null || !config.enabled)
+                return definitions;
+
+            RepairabilityFileGroup[] groups = config.Group ??
+                new RepairabilityFileGroup[0];
+            for (int groupIndex = 0; groupIndex < groups.Length; groupIndex++) {
+                RepairabilityFileGroup group = groups[groupIndex];
+                if (group == null)
+                    continue;
+
+                int forcedRepairGroup;
+                bool forcedGroup = TryGetForcedRepairGroup(group.name,
+                    out forcedRepairGroup);
+                int specializationBit;
+                bool specializationGroup = TryGetSpecializationBit(
+                    group.name, out specializationBit);
+                bool repairStationGroup = IsRepairStationGroup(group.name);
+                bool functionalGroup = !forcedGroup && !specializationGroup &&
+                    !repairStationGroup;
+                if (functionalGroup && (group.repairGroup < -1 ||
+                    group.repairGroup > MaximumSupportedRepairGroup)) {
+                    invalidGroups++;
+                    continue;
+                }
+                if (repairStationGroup)
+                    continue;
+
+                string[] partIDs = group.partIDs ?? new string[0];
+                for (int partIndex = 0; partIndex < partIDs.Length;
+                    partIndex++) {
+                    string partID = partIDs[partIndex] != null
+                        ? partIDs[partIndex].Trim() : null;
+                    if (string.IsNullOrEmpty(partID))
+                        continue;
+
+                    PartRequirementDefinition definition =
+                        GetOrCreateDefinition(definitions, partID);
+                    if (forcedGroup) {
+                        if (forcedRepairGroup == 0) {
+                            definition.NonRepairable = true;
+                        } else if (forcedRepairGroup >
+                            definition.ForcedRepairLevel) {
+                            definition.ForcedRepairLevel = forcedRepairGroup;
+                        }
+                        continue;
+                    }
+
+                    if (specializationGroup) {
+                        definition.Specializations |= specializationBit;
+                        continue;
+                    }
+                    if (definition.NonRepairable ||
+                        definition.ForcedRepairLevel > 0)
+                        continue;
+
+                    if (definition.HasFunctionalGroup) {
+                        duplicateFunctionalAssignments++;
+                        continue;
+                    }
+                    definition.HasFunctionalGroup = true;
+                    definition.FunctionalRepairGroup = group.repairGroup;
+                }
+            }
+            return definitions;
+        }
+
+        private static PartRequirementDefinition GetOrCreateDefinition(
+            Dictionary<string, PartRequirementDefinition> definitions,
+            string partID)
+        {
+            PartRequirementDefinition definition;
+            if (definitions.TryGetValue(partID, out definition))
+                return definition;
+            definition = new PartRequirementDefinition();
+            definitions.Add(partID, definition);
+            return definition;
+        }
+
+        private static int ResolveRepairLevel(PartRequirementDefinition definition,
+            int defaultRepairLevel)
+        {
+            if (definition == null)
+                return NormalizeRepairLevel(defaultRepairLevel);
+            if (definition.NonRepairable)
+                return 0;
+            if (definition.ForcedRepairLevel > 0)
+                return definition.ForcedRepairLevel;
+
+            if (definition.HasFunctionalGroup &&
+                definition.FunctionalRepairGroup >= 0)
+                return definition.FunctionalRepairGroup;
+            return NormalizeRepairLevel(defaultRepairLevel);
+        }
+
+        private static int NormalizeRepairLevel(int repairLevel)
+        {
+            if (repairLevel <= 0)
+                return 0;
+            return repairLevel > MaximumSupportedRepairGroup
+                ? MaximumSupportedRepairGroup : repairLevel;
+        }
+
+        private static void BuildRepairRequirements(
+            RepairabilityFileConfig config, GameInventory inventory,
+            bool applyConfiguredRepairLevels)
+        {
+            repairRequirementsLoaded = false;
+            RepairRequirements.Clear();
+            if (inventory == null)
+                return;
+
+            int duplicateFunctionalAssignments;
+            int invalidGroups;
+            Dictionary<string, PartRequirementDefinition> definitions =
+                BuildRequirementDefinitions(config,
+                    out duplicateFunctionalAssignments, out invalidGroups);
+            List<string> missingExamples = new List<string>();
+            int modified = 0;
+            int unchanged = 0;
+            int missing = 0;
+
+            foreach (KeyValuePair<string, PartRequirementDefinition> item in
+                definitions) {
+                PartProperty property;
+                if (!TryGetPartProperty(inventory, item.Key, missingExamples,
+                        out property)) {
+                    missing++;
+                    continue;
+                }
+
+                int defaultLevel = NormalizeRepairLevel(property.RepairGroup);
+                int repairLevel = applyConfiguredRepairLevels
+                    ? ResolveRepairLevel(item.Value, defaultLevel)
+                    : defaultLevel;
+                if (applyConfiguredRepairLevels &&
+                    property.RepairGroup != repairLevel) {
+                    property.RepairGroup = repairLevel;
+                    modified++;
+                } else {
+                    unchanged++;
+                }
+
+                int requirements = GetRepairLevelRequirementMask(repairLevel) |
+                    (item.Value.Specializations & SpecializationMask);
+                RepairRequirements[item.Key] = requirements;
+            }
+
+            repairRequirementsLoaded = true;
+            if (duplicateFunctionalAssignments > 0) {
+                ModLogger.Log("[Repairability] " +
+                    duplicateFunctionalAssignments +
+                    " parts are listed in more than one functional group; " +
+                    "the first group in Repairability.cfg is used.",
+                    Types.LoggingLevels.Warning);
+            }
+            if (invalidGroups > 0) {
+                ModLogger.Log("[Repairability] " + invalidGroups +
+                    " functional groups have invalid repairGroup values.",
+                    Types.LoggingLevels.Warning);
+            }
+            ModLogger.Log("[Repairability] Requirements cached: parts=" +
+                RepairRequirements.Count + ", modified=" + modified +
+                ", unchanged=" + unchanged + ", missing=" + missing + ".");
+            if (missingExamples.Count > 0) {
+                ModLogger.Log("[Repairability] First missing IDs: " +
+                    string.Join(", ", missingExamples.ToArray()),
+                    Types.LoggingLevels.Warning);
+            }
+        }
+
+        private static bool TryGetSpecializationBit(string groupName,
+            out int specializationBit)
+        {
+            specializationBit = 0;
+            if (string.IsNullOrWhiteSpace(groupName))
+                return false;
+
+            string name = groupName.Trim();
+            string token = name;
+            string[] prefixes = {
+                "RepairSpecialization", "RepairSkill", "Specialization"
+            };
+            for (int index = 0; index < prefixes.Length; index++) {
+                string prefix = prefixes[index];
+                if (!token.StartsWith(prefix,
+                        StringComparison.OrdinalIgnoreCase))
+                    continue;
+                token = token.Substring(prefix.Length).Trim(' ', '_', '-');
+                break;
+            }
+
+            if (EqualsAny(token, "Welder", "Welding", "Сварщик")) {
+                specializationBit = WelderMask;
+                return true;
+            }
+            if (EqualsAny(token, "Turner", "Lathe", "Токарь")) {
+                specializationBit = TurnerMask;
+                return true;
+            }
+            if (EqualsAny(token, "Electrician", "Электрик")) {
+                specializationBit = ElectricianMask;
+                return true;
+            }
+            if (EqualsAny(token, "Composite", "CompositeSpecialist",
+                    "Композитчик")) {
+                specializationBit = CompositeMask;
+                return true;
+            }
+            if (EqualsAny(token, "Glazier", "Стекольщик")) {
+                specializationBit = GlazierMask;
+                return true;
+            }
+            if (EqualsAny(token, "Tailor", "Портной")) {
+                specializationBit = TailorMask;
+                return true;
+            }
+            if (EqualsAny(token, "Tuner")) {
+                specializationBit = 0;
+                return true;
+            }
+            return false;
+        }
+
+        private static bool IsRepairStationGroup(string groupName)
+        {
+            return string.Equals(groupName, RepairStationLatheGroupName,
+                    StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(groupName, RepairStationWelderGroupName,
+                    StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool EqualsAny(string value, params string[] variants)
+        {
+            for (int index = 0; index < variants.Length; index++) {
+                if (string.Equals(value, variants[index],
+                        StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        public static bool ApplyConfiguredRepairGroups()
+        {
             if (applied)
                 return true;
-
             if (Main.SettingsEntry == null)
                 return false;
 
             GameInventory inventory = Singleton<GameInventory>.Instance;
             if (inventory == null || inventory.partPropertyList == null) {
-                ModLogger.Log("[Repairability] GameInventory is not ready. Repair groups will be retried.", Types.LoggingLevels.Warning);
+                ModLogger.Log("[Repairability] GameInventory is not ready. " +
+                    "Repair groups will be retried.",
+                    Types.LoggingLevels.Warning);
                 return false;
             }
 
             EnsureDefaultBrakeLatheRepairGroups(inventory);
 
-            if (!Main.SettingsEntry.Value.modifyRepairGroups) {
-                CustomRepairabilityActive = false;
-                SynchronizeBrakeLatheAvailability(inventory);
-                applied = true;
-                return true;
+            RepairabilityFileConfig config = null;
+            if (File.Exists(GlobalConfig.cfgRepairability)) {
+                try {
+                    config = TomletMain.To<RepairabilityFileConfig>(
+                        TomlParser.ParseFile(GlobalConfig.cfgRepairability));
+                } catch (Exception exception) {
+                    ModLogger.Log("[Repairability] Failed to load " +
+                        GlobalConfig.cfgRepairability + Environment.NewLine +
+                        exception, Types.LoggingLevels.Error);
+                    return false;
+                }
             }
 
-            if (!File.Exists(GlobalConfig.cfgRepairability)) {
-                ModLogger.Log("[Repairability] Config file not found: " + GlobalConfig.cfgRepairability, Types.LoggingLevels.Warning);
-                CustomRepairabilityActive = false;
-                SynchronizeBrakeLatheAvailability(inventory);
-                applied = true;
-                return true;
+            bool applyConfiguredRepairLevels =
+                Main.SettingsEntry.Value.modifyRepairGroups &&
+                config != null && config.enabled;
+            CustomRepairabilityActive = applyConfiguredRepairLevels;
+
+            if (config == null && Main.SettingsEntry.Value.modifyRepairGroups) {
+                ModLogger.Log("[Repairability] Config file not found: " +
+                    GlobalConfig.cfgRepairability,
+                    Types.LoggingLevels.Warning);
+            } else if (config != null && !config.enabled &&
+                Main.SettingsEntry.Value.modifyRepairGroups) {
+                ModLogger.Log("[Repairability] Custom repairability is disabled.");
             }
 
             try {
-                RepairabilityFileConfig config = TomletMain.To<RepairabilityFileConfig>(TomlParser.ParseFile(GlobalConfig.cfgRepairability));
-                if (config == null || config.enabled == false) {
-                    ModLogger.Log("[Repairability] Custom repairability is disabled.");
-                    CustomRepairabilityActive = false;
-                    SynchronizeBrakeLatheAvailability(inventory);
-                    applied = true;
-                    return true;
-                }
-
-                CustomRepairabilityActive = true;
-                RepairabilityFileGroup[] groups = config.Group ?? new RepairabilityFileGroup[0];
-                HashSet<string> nonRepairablePartIDs = new HashSet<string>(StringComparer.Ordinal);
-                Dictionary<string, int> forcedRepairGroups = new Dictionary<string, int>(StringComparer.Ordinal);
-                Dictionary<string, string> forcedRepairSources = new Dictionary<string, string>(StringComparer.Ordinal);
-                List<RepairabilityFileGroup> specializedGroups = new List<RepairabilityFileGroup>();
-                List<string> missingExamples = new List<string>();
-                int priorityDuplicates = 0;
-                int priorityConflicts = 0;
-                int invalidPriorityGroups = 0;
-
-                foreach (RepairabilityFileGroup group in groups) {
-                    int forcedRepairGroup;
-                    if (!TryGetForcedRepairGroup(group?.name, out forcedRepairGroup)) {
-                        specializedGroups.Add(group);
-                        continue;
-                    }
-
-                    if (group == null)
-                        continue;
-                    if (group.repairGroup != forcedRepairGroup) {
-                        invalidPriorityGroups++;
-                        ModLogger.Log("[Repairability] Reserved group '" + group.name + "' uses fixed RepairGroup " + forcedRepairGroup + "; configured value " + group.repairGroup + " is ignored.", Types.LoggingLevels.Warning);
-                    }
-
-                    string[] partIDs = group.partIDs ?? new string[0];
-                    foreach (string configuredID in partIDs) {
-                        string partID = configuredID?.Trim();
-                        if (string.IsNullOrEmpty(partID))
-                            continue;
-
-                        if (forcedRepairGroup == 0) {
-                            if (!nonRepairablePartIDs.Add(partID)) {
-                                priorityDuplicates++;
-                                continue;
-                            }
-                            if (forcedRepairGroups.Remove(partID)) {
-                                forcedRepairSources.Remove(partID);
-                                priorityConflicts++;
-                            }
-                            continue;
-                        }
-
-                        if (nonRepairablePartIDs.Contains(partID)) {
-                            priorityConflicts++;
-                            continue;
-                        }
-                        if (forcedRepairGroups.ContainsKey(partID)) {
-                            priorityConflicts++;
-                            ModLogger.Log("[Repairability] Part '" + partID + "' is listed in both '" + forcedRepairSources[partID] + "' and '" + group.name + "'. The first Repairability1..5 group wins.", Types.LoggingLevels.Warning);
-                            continue;
-                        }
-
-                        forcedRepairGroups.Add(partID, forcedRepairGroup);
-                        forcedRepairSources.Add(partID, group.name);
-                    }
-                }
-
-                int forcedDisabled = 0;
-                int forcedAssigned = 0;
-                int forcedUnchanged = 0;
-                int missing = 0;
-
-                foreach (string partID in nonRepairablePartIDs) {
-                    PartProperty part;
-                    if (!TryGetPartProperty(inventory, partID, missingExamples, out part)) {
-                        missing++;
-                        continue;
-                    }
-                    if (part.RepairGroup == 0) {
-                        forcedUnchanged++;
-                        continue;
-                    }
-                    part.RepairGroup = 0;
-                    forcedDisabled++;
-                }
-
-                foreach (KeyValuePair<string, int> forcedPart in forcedRepairGroups) {
-                    if (nonRepairablePartIDs.Contains(forcedPart.Key))
-                        continue;
-
-                    PartProperty part;
-                    if (!TryGetPartProperty(inventory, forcedPart.Key, missingExamples, out part)) {
-                        missing++;
-                        continue;
-                    }
-                    if (part.RepairGroup == forcedPart.Value) {
-                        forcedUnchanged++;
-                        continue;
-                    }
-                    part.RepairGroup = forcedPart.Value;
-                    forcedAssigned++;
-                }
-
-                HashSet<string> specializedPartIDs = new HashSet<string>(StringComparer.Ordinal);
-                int activeSpecializedGroups = 0;
-                int assigned = 0;
-                int unchanged = 0;
-                int duplicate = 0;
-                int skippedByPriority = 0;
-                int invalidGroups = 0;
-
-                foreach (RepairabilityFileGroup group in specializedGroups) {
-                    if (group == null)
-                        continue;
-                    if (group.repairGroup < -1 || group.repairGroup > MaximumSupportedRepairGroup) {
-                        invalidGroups++;
-                        ModLogger.Log("[Repairability] Group '" + (group?.name ?? "") + "' has invalid repairGroup " + group?.repairGroup + ". Allowed values are -1 and 0..7.", Types.LoggingLevels.Warning);
-                        continue;
-                    }
-                    if (group.repairGroup == -1)
-                        continue;
-
-                    activeSpecializedGroups++;
-                    int groupAssigned = 0;
-                    int groupUnchanged = 0;
-                    int groupMissing = 0;
-                    int groupSkippedByPriority = 0;
-                    string[] partIDs = group.partIDs ?? new string[0];
-
-                    foreach (string configuredID in partIDs) {
-                        string partID = configuredID?.Trim();
-                        if (string.IsNullOrEmpty(partID))
-                            continue;
-                        if (nonRepairablePartIDs.Contains(partID) || forcedRepairGroups.ContainsKey(partID)) {
-                            skippedByPriority++;
-                            groupSkippedByPriority++;
-                            continue;
-                        }
-                        if (!specializedPartIDs.Add(partID)) {
-                            duplicate++;
-                            continue;
-                        }
-
-                        PartProperty part;
-                        if (!TryGetPartProperty(inventory, partID, missingExamples, out part)) {
-                            missing++;
-                            groupMissing++;
-                            continue;
-                        }
-
-                        if (part.RepairGroup == group.repairGroup) {
-                            unchanged++;
-                            groupUnchanged++;
-                            continue;
-                        }
-
-                        part.RepairGroup = group.repairGroup;
-                        assigned++;
-                        groupAssigned++;
-                    }
-
-                    ModLogger.Log("[Repairability] " + group.name + ": mode=" + group.repairGroup + ", assigned=" + groupAssigned + ", unchanged=" + groupUnchanged + ", skippedByPriority=" + groupSkippedByPriority + ", missing=" + groupMissing);
-                }
-
+                BuildRepairRequirements(config, inventory,
+                    applyConfiguredRepairLevels);
                 SynchronizeBrakeLatheAvailability(inventory);
-
-                ModLogger.Log("[Repairability] Applied once. Priority: nonRepairable=" + nonRepairablePartIDs.Count + ", forced=" + forcedRepairGroups.Count + ", forcedDisabled=" + forcedDisabled + ", forcedAssigned=" + forcedAssigned + ", forcedUnchanged=" + forcedUnchanged + ", priorityDuplicates=" + priorityDuplicates + ", priorityConflicts=" + priorityConflicts + ", invalidPriorityGroups=" + invalidPriorityGroups + ". Specialized: groups=" + specializedGroups.Count + ", active=" + activeSpecializedGroups + ", assigned=" + assigned + ", unchanged=" + unchanged + ", skippedByPriority=" + skippedByPriority + ", duplicates=" + duplicate + ", invalidGroups=" + invalidGroups + ", missing=" + missing + ".");
-                if (missingExamples.Count > 0)
-                    ModLogger.Log("[Repairability] First missing IDs: " + string.Join(", ", missingExamples.ToArray()), Types.LoggingLevels.Warning);
-
                 applied = true;
                 return true;
             } catch (Exception exception) {
                 CustomRepairabilityActive = false;
-                SynchronizeBrakeLatheAvailability(inventory);
-                ModLogger.Log("[Repairability] Failed to load or apply " + GlobalConfig.cfgRepairability + Environment.NewLine + exception, Types.LoggingLevels.Error);
+                ModLogger.Log("[Repairability] Failed to initialize " +
+                    GlobalConfig.cfgRepairability + Environment.NewLine +
+                    exception, Types.LoggingLevels.Error);
                 return false;
             }
         }
-
         private static void SynchronizeBrakeLatheAvailability(
             GameInventory inventory)
         {
@@ -333,66 +540,21 @@ namespace Cms21GameplayPlus
                 if (config == null || !config.enabled)
                     return result;
 
-                HashSet<string> nonRepairable =
-                    new HashSet<string>(StringComparer.Ordinal);
-                Dictionary<string, int> forced =
-                    new Dictionary<string, int>(StringComparer.Ordinal);
-                List<RepairabilityFileGroup> specialized =
-                    new List<RepairabilityFileGroup>();
-                RepairabilityFileGroup[] groups = config.Group ??
-                    new RepairabilityFileGroup[0];
-
-                foreach (RepairabilityFileGroup group in groups) {
-                    int forcedRepairGroup;
-                    if (!TryGetForcedRepairGroup(group?.name,
-                        out forcedRepairGroup)) {
-                        specialized.Add(group);
+                int duplicateFunctionalAssignments;
+                int invalidGroups;
+                Dictionary<string, PartRequirementDefinition> definitions =
+                    BuildRequirementDefinitions(config,
+                        out duplicateFunctionalAssignments, out invalidGroups);
+                string[] partIDs = new string[result.Count];
+                result.Keys.CopyTo(partIDs, 0);
+                for (int index = 0; index < partIDs.Length; index++) {
+                    string partID = partIDs[index];
+                    PartRequirementDefinition definition;
+                    if (!definitions.TryGetValue(partID, out definition))
                         continue;
-                    }
-                    if (group == null)
-                        continue;
-                    foreach (string configuredId in group.partIDs ??
-                        new string[0]) {
-                        string partId = configuredId?.Trim();
-                        if (string.IsNullOrEmpty(partId) ||
-                            !result.ContainsKey(partId))
-                            continue;
-                        if (forcedRepairGroup == 0) {
-                            nonRepairable.Add(partId);
-                            forced.Remove(partId);
-                            continue;
-                        }
-                        if (nonRepairable.Contains(partId) ||
-                            forced.ContainsKey(partId))
-                            continue;
-                        forced.Add(partId, forcedRepairGroup);
-                    }
+                    result[partID] = ResolveRepairLevel(definition,
+                        result[partID]);
                 }
-
-                HashSet<string> specializedPartIds =
-                    new HashSet<string>(StringComparer.Ordinal);
-                foreach (RepairabilityFileGroup group in specialized) {
-                    if (group == null || group.repairGroup < -1 ||
-                        group.repairGroup > MaximumSupportedRepairGroup ||
-                        group.repairGroup == -1)
-                        continue;
-                    foreach (string configuredId in group.partIDs ??
-                        new string[0]) {
-                        string partId = configuredId?.Trim();
-                        if (string.IsNullOrEmpty(partId) ||
-                            !result.ContainsKey(partId) ||
-                            nonRepairable.Contains(partId) ||
-                            forced.ContainsKey(partId) ||
-                            !specializedPartIds.Add(partId))
-                            continue;
-                        result[partId] = group.repairGroup;
-                    }
-                }
-
-                foreach (string partId in nonRepairable)
-                    result[partId] = 0;
-                foreach (KeyValuePair<string, int> item in forced)
-                    result[item.Key] = item.Value;
             } catch (Exception exception) {
                 ModLogger.Log("[Repairability] Failed to evaluate configured " +
                     "brake-lathe dependencies." + Environment.NewLine +
@@ -476,7 +638,7 @@ namespace Cms21GameplayPlus
 
             string suffix = groupName.Substring(ForcedRepairabilityGroupPrefix.Length);
             int parsedGroup;
-            if (!int.TryParse(suffix, out parsedGroup) || parsedGroup < 1 || parsedGroup > 5)
+            if (!int.TryParse(suffix, out parsedGroup) || parsedGroup < 1 || parsedGroup > MaximumSupportedRepairGroup)
                 return false;
 
             repairGroup = parsedGroup;

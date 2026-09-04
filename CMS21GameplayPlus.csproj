@@ -47,6 +47,7 @@
     <Compile Include="src\Features\Locations\AuctionCarPoolFeature.cs" />
     <Compile Include="src\Features\Locations\JunkyardVehicleCountFeature.cs" />
     <Compile Include="src\Features\Locations\PartsTravelFeature.cs" />
+    <Compile Include="src\Features\Player\WalkingSpeedFeature.cs" />
     <Compile Include="src\Features\Minigames\AuctionMinigameBypass.cs" />
     <Compile Include="src\Features\Minigames\CarburetorTuningMinigameBypass.cs" />
     <Compile Include="src\Features\Minigames\EcuTuningMinigameBypass.cs" />
@@ -56,6 +57,7 @@
     <Compile Include="src\Features\Minigames\WheelAlignmentMinigameBypass.cs" />
     <Compile Include="src\Features\Minigames\WheelBalanceMinigameBypass.cs" />
     <Compile Include="src\Features\Repairability\RepairabilityManager.cs" />
+    <Compile Include="src\Features\Repairability\RepairSkillsFeature.cs" />
     <Compile Include="src\Infrastructure\ModLogger.cs" />
     <Compile Include="src\Infrastructure\ModLocalization.cs" />
     <Compile Include="src\Infrastructure\UnityEventUtility.cs" />

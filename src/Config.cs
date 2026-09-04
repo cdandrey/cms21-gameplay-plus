@@ -17,6 +17,17 @@ namespace Cms21GameplayPlus
         Default = 5,
     }
 
+    public enum WalkingSpeedLevel
+    {
+        Level0 = 0,
+        Level1 = 1,
+        Level2 = 2,
+        Level3 = 3,
+        Level4 = 4,
+        Level5 = 5,
+        Level6 = 6,
+    }
+
     public sealed class Settings
     {
         [Tomlet.Attributes.TomlInlineComment("Skip the part-repair minigame")]
@@ -35,6 +46,10 @@ namespace Cms21GameplayPlus
         public bool bypassEcuTuningMinigame = false;
         [Tomlet.Attributes.TomlInlineComment("Apply Repairability.cfg changes to game repair groups")]
         public bool modifyRepairGroups = true;
+        [Tomlet.Attributes.TomlInlineComment("Replace the native walking-speed skill with specialized repair skills")]
+        public bool specializedRepairSkills = true;
+        [Tomlet.Attributes.TomlInlineComment("Walking-speed level used while specialized repair skills are enabled; Level0 keeps the native saved progression")]
+        public WalkingSpeedLevel walkingSpeedLevel = WalkingSpeedLevel.Level6;
         [Tomlet.Attributes.TomlInlineComment("Allow repairing drum brakes on the brake lathe")]
         public bool allowBrakeLatheFixDrumBrake = true;
         [Tomlet.Attributes.TomlInlineComment("Allow repairing gears on the brake lathe")]

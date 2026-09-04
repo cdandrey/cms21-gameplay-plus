@@ -26,5 +26,19 @@
   "LOC_SharpEyeSuspensionRearCenter": "Rear Suspension",
   "LOC_SharpEyeSystemHeaderName": "System",
   "LOC_SharpEyeSystemHeaderAvailable": "Available\n/ total",
-  "LOC_SharpEyeSystemHeaderProgress": "%"
+  "LOC_SharpEyeSystemHeaderProgress": "%",
+  "LOC_RepairSkill1Name": "Welder",
+  "LOC_RepairSkill1Description": "Allows repair of parts that require metal welding.",
+  "LOC_RepairSkill2Name": "Turner",
+  "LOC_RepairSkill2Description": "Allows repair of parts that require lathe machining.",
+  "LOC_RepairSkill3Name": "Electrician",
+  "LOC_RepairSkill3Description": "Allows repair of electronics, wiring, and power electrical components.",
+  "LOC_RepairSkill4Name": "Composite Specialist",
+  "LOC_RepairSkill4Description": "Allows repair of parts containing polymer or composite materials or made from them.",
+  "LOC_RepairSkill5Name": "Glazier",
+  "LOC_RepairSkill5Description": "Allows repair of parts containing glass or mirrors or made from them.",
+  "LOC_RepairSkill6Name": "Tailor",
+  "LOC_RepairSkill6Description": "Allows repair of parts made from any type of leather or textile material.",
+  "LOC_RepairSkillRepairRequirements": "Required for repair: {0}.",
+  "LOC_RepairSkillRestorerRequirement": "Restorer {0}"
 }

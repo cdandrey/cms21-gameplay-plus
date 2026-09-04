@@ -62,17 +62,43 @@ When `modifyRepairGroups` is enabled and the repairability file itself is enable
 
 - assign exact reserved repair groups;
 - mark listed parts as non-repairable;
-- apply one repair-group modifier to every non-priority part in a specialized group;
-- leave a specialized group on its vanilla repair groups by setting its modifier to `-1`.
+- apply one repair-group modifier to every non-priority part in a functional group;
+- leave a functional group on its vanilla repair groups by setting its modifier to `-1`.
 
-For specialized groups, `repairGroup = -1` disables that group's modifier and keeps each part's
+For functional groups, `repairGroup = -1` disables that group's modifier and keeps each part's
 default game value, `0` forces the whole group to non-repairable, and `1..7` forces the whole
-group to the selected repair group. `NonRepairable` and exact `Repairability1..Repairability5`
-entries have higher priority and are therefore not changed by a specialized-group modifier.
+group to the selected repair group. `NonRepairable` and exact `Repairability1..Repairability6`
+entries have higher priority and are therefore not changed by a functional-group modifier.
 
 The file is applied after game part data becomes available. Because it updates the effective game
 repair groups, other systems that read those groups can observe the resulting repairability
 without requiring a direct dependency on CMS21 Gameplay+.
+
+#### Repair skills
+
+When `specializedRepairSkills` is enabled, CMS21 Gameplay+ replaces the six slots of the native
+walking-speed skill with Welder, Turner, Electrician, Composite Specialist, Glazier and Tailor.
+The skill column is shown top-to-bottom as Tailor, Glazier, Composite Specialist, Electrician,
+Turner and Welder. All six specializations are independent, cost 8 skill points each and can be
+learned in any order.
+
+`Repairability.cfg` is evaluated per part when game data is initialized. `NonRepairable` has
+absolute priority; overlapping `Repairability1..Repairability6` entries use the highest level. A
+functional group is evaluated only when the part is absent from `NonRepairable` and every explicit
+`Repairability1..Repairability6` group; `repairGroup = -1` then keeps the vanilla `RepairGroup`.
+Repair specialization groups are evaluated independently and their requirements accumulate when the
+same part ID is listed in more than one specialization.
+Parts that do not meet the resulting Restorer level or every required specialization remain visible
+in the native repair list as locked entries, with only the missing requirements listed below the
+native upgrade warning and on the corresponding repair card.
+
+The removed walking-speed progression is replaced by `walkingSpeedLevel` only while specialized
+repair skills are enabled. The default is `Level6`; `Level0` keeps the saved native walking-speed
+progression. Settings changed from the Mods menu are reloaded when the next gameplay location is
+entered, so restarting the game is not required. CMS21 Gameplay+ owns the native repair-window
+lock state and missing-requirement text. It exposes the part's required specialization indicator
+paths and current restoration availability for optional CMS21 UI+ presentation. Missing-requirement
+lock text remains owned by Gameplay+.
 
 #### Repairability classification policy
 
@@ -101,17 +127,17 @@ to make the game uniformly easier. The classification uses these rules:
   represent the same physical type of component, they should normally receive the same treatment.
   Exceptions are deliberate and should reflect a real difference in construction or function,
   not the vehicle on which the part happens to appear.
-- **Vanilla repairability is preserved when a specialized modifier is disabled.** A specialized
+- **Vanilla repairability is preserved when a functional modifier is disabled.** A functional
   group with `repairGroup = -1` leaves every non-priority part on its default game value. Values
   `0..7` are deliberate whole-group overrides, so already repairable parts are reassigned as well.
-  Exact `Repairability1..Repairability5` entries and `NonRepairable` remain higher-priority
+  Exact `Repairability1..Repairability6` entries and `NonRepairable` remain higher-priority
   per-part overrides. The leaf-spring pad and U-bolt are kept in `Repairability1`, preserving their
   vanilla repair group `1` even though `SuspensionArmsAndHubs` uses modifier `3`.
-- **Repair-group numbers are implementation categories, not a repairability score.** `0` means
-  non-repairable. Non-zero values select the game's corresponding repair behavior; a larger number
-  does not mean that a part is more repairable or more durable.
+- **Repair-group numbers are Restorer requirements, not specialization identifiers.** `0` means
+  non-repairable. A non-zero value is the Restorer level required by the normal repair flow; repair
+  specialization is determined separately from the specialized group that contains the part.
 
-The practical default for an uncertain specialized group is therefore `repairGroup = -1`: keep
+The practical default for an uncertain functional group is therefore `repairGroup = -1`: keep
 the game's original behavior until the parts can be classified confidently by construction,
 service role and consistency with equivalent parts.
 
@@ -163,6 +189,8 @@ duplicated.
 | **Bypass carburetor tuning minigame** | `bypassCarburetorTuningMinigame` | `false` | Completes carburetor tuning after the first tuning adjustment. |
 | **Bypass ECU tuning minigame** | `bypassEcuTuningMinigame` | `false` | Completes ECU tuning after the first tuning adjustment. |
 | **Enable part repairability modifiers** | `modifyRepairGroups` | `true` | Applies `Repairability.cfg` to the game part data. Disabling it leaves the game repair groups unchanged and skips the custom repairability rules. |
+| **Specialized repair skills** | `specializedRepairSkills` | `true` | Replaces the native walking-speed skill slots with six independent repair specializations: Welder, Turner, Electrician, Composite Specialist, Glazier and Tailor. |
+| **Walking speed level** | `walkingSpeedLevel` | `Level6` | Used only while `specializedRepairSkills` is enabled. `Level0` keeps the saved native walking-speed progression; `Level1..Level6` use the selected fixed level. Changes apply on the next gameplay-location load without restarting the game. |
 | **Repair brake drums on the brake lathe** | `allowBrakeLatheFixDrumBrake` | `true` | Adds supported brake drums to the brake-lathe selection and allows them to be repaired there. When CMS21 UI+ is installed, the optional integration also exposes the same effective repairable status to its filters and wrench badges. Disabling this switch removes the additional brake-lathe eligibility. |
 | **Repair gears on the brake lathe** | `allowBrakeLatheFixGears` | `true` | Adds supported cam gears, timing sprockets, timing gears and drivetrain gears to the brake-lathe selection and allows them to be repaired there. Chain guides, tensioners and chains are not included. |
 | **Repair flywheels and pressure plates on the brake lathe** | `allowBrakeLatheFixFlywheel` | `true` | Adds supported flywheels and clutch pressure plates to the brake-lathe selection and allows them to be repaired there. |
@@ -209,6 +237,7 @@ Current templates and UI manifest:
 - `configs/CMS21GameplayPlus.ui-settings.json` — in-game settings groups, labels and metadata;
 - `configs/Repairability.cfg` — custom repairability groups and overrides;
 - `configs/SharpEyeInspection.cfg` — Sharp Eye inspection levels and per-level speed bonuses.
+- `resources/SkillIndicators/*.png` — icons for the six repair skills that replace the native walking-speed skill slots.
 
 At runtime they are installed under:
 
@@ -248,6 +277,8 @@ cms21-gameplay-plus/
 │  ├─ CMS21GameplayPlus.ui-settings.json
 │  ├─ Repairability.cfg
 │  └─ SharpEyeInspection.cfg
+├─ resources/
+│  └─ SkillIndicators/
 ├─ libs/                    # local reference DLLs, not tracked by Git
 ├─ scripts/
 │  ├─ build.ps1

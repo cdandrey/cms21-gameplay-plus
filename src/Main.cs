@@ -37,6 +37,7 @@ namespace Cms21GameplayPlus
         private static bool dataInitializationWorkerRunning;
         private static bool repairabilityInitialized;
         private static bool profileMemoryDirty;
+        private static bool settingsReloadPending;
         private static MelonPreferences_Category settingsPreferences;
 
         public static MelonPreferences_Entry<Settings> SettingsEntry;
@@ -92,6 +93,13 @@ namespace Cms21GameplayPlus
         {
             if (!initialized || buildIndex == -1)
                 return;
+
+            if (sceneName == "Menu")
+                settingsReloadPending = true;
+            else if (settingsReloadPending) {
+                ReloadSettings();
+                settingsReloadPending = false;
+            }
 
             if (sceneName == "garage") {
                 GlobalState.LoadedProfileId = NormalizeProfileId(
@@ -208,6 +216,18 @@ namespace Cms21GameplayPlus
             settingsPreferences.LoadFromFile();
             if (!fileExisted)
                 settingsPreferences.SaveToFile(false);
+        }
+
+        private static void ReloadSettings()
+        {
+            if (settingsPreferences == null)
+                return;
+            try {
+                settingsPreferences.LoadFromFile();
+            } catch (Exception exception) {
+                ModLogger.Log("[Settings] Failed to reload settings." +
+                    NewLine + exception, Types.LoggingLevels.Warning);
+            }
         }
 
         internal static void SaveSettings()

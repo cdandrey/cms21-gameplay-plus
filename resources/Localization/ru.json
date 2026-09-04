@@ -26,5 +26,19 @@
   "LOC_SharpEyeSuspensionRearCenter": "Задняя подвеска",
   "LOC_SharpEyeSystemHeaderName": "Система",
   "LOC_SharpEyeSystemHeaderAvailable": "Доступно\n/ всего",
-  "LOC_SharpEyeSystemHeaderProgress": "%"
+  "LOC_SharpEyeSystemHeaderProgress": "%",
+  "LOC_RepairSkill1Name": "Сварщик",
+  "LOC_RepairSkill1Description": "Возможность ремонта деталей, требующих сварки металла.",
+  "LOC_RepairSkill2Name": "Токарь",
+  "LOC_RepairSkill2Description": "Возможность ремонта деталей, требующих токарной обработки.",
+  "LOC_RepairSkill3Name": "Электрик",
+  "LOC_RepairSkill3Description": "Возможность ремонта электроники, проводки и компонентов силовой электрики.",
+  "LOC_RepairSkill4Name": "Композитчик",
+  "LOC_RepairSkill4Description": "Возможность ремонта деталей, содержащих полимерные или композитные материалы либо изготовленных из них.",
+  "LOC_RepairSkill5Name": "Стекольщик",
+  "LOC_RepairSkill5Description": "Возможность ремонта деталей, содержащих стекло или зеркала либо изготовленных из них.",
+  "LOC_RepairSkill6Name": "Портной",
+  "LOC_RepairSkill6Description": "Возможность ремонта деталей из любых видов кожи и текстильных материалов.",
+  "LOC_RepairSkillRepairRequirements": "Для ремонта требуется: {0}.",
+  "LOC_RepairSkillRestorerRequirement": "Реставратор {0}"
 }
