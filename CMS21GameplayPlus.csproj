@@ -34,6 +34,7 @@
     <Compile Include="src\Config.cs" />
     <Compile Include="src\Features\BrakeLathe\BrakeLatheExtensionsFeature.cs" />
     <Compile Include="src\Features\Garage\GarageDoorStateFeature.cs" />
+    <Compile Include="src\Features\Garage\SharpEyeWarehouseSnapshotFeature.cs" />
     <Compile Include="src\Features\Garage\SharpEyeShoppingListFeature.cs" />
     <Compile Include="src\Features\Garage\SharpEye\SharpEyeModeReplacement.cs" />
     <Compile Include="src\Features\Garage\SharpEye\SharpEyeVisualSystem.cs" />

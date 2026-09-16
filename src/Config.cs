@@ -91,6 +91,7 @@ namespace Cms21GameplayPlus
     {
         public static bool IsGarageSceneActive;
         public static bool IsJunkyardSceneActive;
+        public static bool IsBarnSceneActive;
         public static int LoadedProfileId;
         public static GameManager GameManager;
     }

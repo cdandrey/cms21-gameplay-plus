@@ -837,7 +837,7 @@ namespace Cms21GameplayPlus
 
         internal static void ObserveShopListAdd(string id, string suffix)
         {
-            if (!GlobalState.IsGarageSceneActive || suppressShopListObserver ||
+            if (!IsInspectionSceneActive() || suppressShopListObserver ||
                 string.IsNullOrEmpty(id))
                 return;
 
@@ -845,6 +845,26 @@ namespace Cms21GameplayPlus
             if (key == null)
                 return;
             Increment(ObservedShopList, key, 1);
+        }
+
+        internal static bool PrepareGameModeChange(GameMode mode,
+            gameMode requestedMode)
+        {
+            if (mode != null && requestedMode == gameMode.GarageDisassemble &&
+                IsInspectionSceneActive()) {
+                try {
+                    if (examineModeSessionActive ||
+                        IsInspectionMode(mode.GetCurrentMode()) ||
+                        NativeInspectionModeReplacement
+                            .ShouldBlockBodyDisassembly())
+                        return false;
+                } catch {
+                }
+            }
+
+            NativeInspectionModeReplacement.PrepareSharpEyeEntry(mode,
+                requestedMode);
+            return true;
         }
 
         internal static void HandleGameModeChanged(GameMode mode,
@@ -3755,7 +3775,7 @@ namespace Cms21GameplayPlus
         private static void QueueBodyPartShoppingList(CarLoader loader,
             BodyPartSlot slot)
         {
-            if (!GlobalState.IsGarageSceneActive || loader == null ||
+            if (!IsInspectionSceneActive() || loader == null ||
                 slot == null || string.IsNullOrEmpty(slot.Id) ||
                 !IsPurchasablePart(slot.Id))
                 return;
@@ -3805,12 +3825,14 @@ namespace Cms21GameplayPlus
         private static bool IsInspectionSceneActive()
         {
             return GlobalState.IsGarageSceneActive ||
-                GlobalState.IsJunkyardSceneActive;
+                GlobalState.IsJunkyardSceneActive ||
+                GlobalState.IsBarnSceneActive;
         }
 
         private static bool IsInspectionMode(gameMode mode)
         {
-            if (GlobalState.IsGarageSceneActive)
+            if (GlobalState.IsGarageSceneActive ||
+                GlobalState.IsBarnSceneActive)
                 return mode == gameMode.ExamineGarage;
             return GlobalState.IsJunkyardSceneActive &&
                 (mode == gameMode.ExamineGarage ||
@@ -3831,6 +3853,11 @@ namespace Cms21GameplayPlus
         internal static bool ShouldAllowNativeMouseOver()
         {
             return NativeInspectionModeReplacement.ShouldAllowNativeMouseOver();
+        }
+
+        internal static void HandleNativeMouseOverCleared()
+        {
+            NativeInspectionModeReplacement.OnNativeMouseOverCleared();
         }
 
         private static bool HideNativeExamineHint()
@@ -4372,7 +4399,7 @@ namespace Cms21GameplayPlus
         private static void QueueSinglePartShoppingList(CarLoader loader,
             InteractiveObject system, PartScript part)
         {
-            if (!GlobalState.IsGarageSceneActive || loader == null ||
+            if (!IsInspectionSceneActive() || loader == null ||
                 part == null)
                 return;
             string id = SafePartId(part);
@@ -4658,7 +4685,7 @@ namespace Cms21GameplayPlus
         private static void QueueSinglePurchaseIfNeeded(CarLoader loader,
             PurchaseKey key, InteractiveObject system = null)
         {
-            if (!GlobalState.IsGarageSceneActive || loader == null ||
+            if (!IsInspectionSceneActive() || loader == null ||
                 key == null || string.IsNullOrEmpty(key.Id) ||
                 !IsPurchasablePart(key.Id))
                 return;
@@ -4926,7 +4953,7 @@ namespace Cms21GameplayPlus
 
         private static void QueueShoppingListAdditions(List<PurchaseKey> additions)
         {
-            if (!GlobalState.IsGarageSceneActive || additions == null ||
+            if (!IsInspectionSceneActive() || additions == null ||
                 additions.Count == 0)
                 return;
 
@@ -4947,7 +4974,7 @@ namespace Cms21GameplayPlus
         {
             try {
                 while (generation == shoppingListGeneration &&
-                    GlobalState.IsGarageSceneActive &&
+                    IsInspectionSceneActive() &&
                     PendingShoppingListAdds.Count > 0) {
                     PurchaseKey key = PendingShoppingListAdds.Dequeue();
                     DecrementPendingShoppingListCount(key);
@@ -6706,6 +6733,12 @@ namespace Cms21GameplayPlus
                 new Type[] { typeof(gameMode) });
         }
 
+        private static bool Prefix(GameMode __instance, gameMode __0)
+        {
+            return SharpEyeShoppingListFeature.PrepareGameModeChange(
+                __instance, __0);
+        }
+
         private static void Postfix(GameMode __instance, gameMode __0)
         {
             SharpEyeShoppingListFeature.HandleGameModeChanged(
@@ -6728,6 +6761,21 @@ namespace Cms21GameplayPlus
         private static bool Prefix()
         {
             return SharpEyeShoppingListFeature.ShouldAllowNativeMouseOver();
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class SharpEyeNativeMouseOverNullPatch
+    {
+        private static MethodBase TargetMethod()
+        {
+            return AccessTools.Method(typeof(GameScript),
+                "SetIOMouseOverNull", Type.EmptyTypes);
+        }
+
+        private static void Postfix()
+        {
+            SharpEyeShoppingListFeature.HandleNativeMouseOverCleared();
         }
     }
 

@@ -143,8 +143,9 @@ service role and consistency with equivalent parts.
 
 ### Sharp Eye examination
 
-Selecting Examine Mode activates the Gameplay+ **Sharp Eye** implementation immediately. The
-original per-part examination raycast, mouse-over handling and examination action are suppressed; the
+Selecting Examine Mode activates the Gameplay+ **Sharp Eye** implementation immediately in the
+garage, junkyard and barns. The original per-part examination raycast, mouse-over handling and
+examination action are suppressed; the
 game mode is retained only as the camera/lifecycle shell for the replacement. At skill level 0 all
 inspection systems are hidden, the vehicle frame remains visible, the unavailable-skill message is
 shown in the central system-name area, and the `Tab` system table is disabled.

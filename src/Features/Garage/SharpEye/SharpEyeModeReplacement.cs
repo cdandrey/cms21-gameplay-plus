@@ -15,27 +15,66 @@ namespace Cms21GameplayPlus
         {
             private static int lastTickFrame = -1;
             private static bool failSafeExitPending;
-            private static bool hasReturnMode;
-            private static gameMode returnMode;
             private static int proximityLoaderId = -1;
             private static bool proximityReady;
             private static Bounds proximityLocalBounds;
             private static float proximityExitDistance;
             private static Transform proximityRoot;
+            private const float ProximityEntryExitDelta = 0.25f;
+            private const int ViewportSampleX = 5;
+            private const int ViewportSampleY = 4;
+            private const int ViewportSampleZ = 5;
+            private const int MinimumVisibleViewportSamples = 10;
+            private static bool blockBodyDisassemblyUntilMouseOverClear;
+            private static bool sharpEyeEntryPending;
+            private static bool proximityEntryRangeInitialized;
+            private static bool proximityEntryRangeGraceActive;
+            private static float proximityEntryExitDistance;
+
+            internal static void PrepareSharpEyeEntry(GameMode mode,
+                gameMode requestedMode)
+            {
+                if (mode == null || !IsInspectionMode(requestedMode) ||
+                    !IsInspectionSceneActive())
+                    return;
+
+                gameMode currentMode;
+                gameMode previousMode;
+                try {
+                    currentMode = mode.GetCurrentMode();
+                    previousMode = mode.GetPreviousMode();
+                } catch {
+                    return;
+                }
+
+                sharpEyeEntryPending = true;
+                bool fromBodyDisassembly =
+                    currentMode == gameMode.GarageDisassemble ||
+                    (IsTransientUiMode(currentMode) &&
+                        previousMode == gameMode.GarageDisassemble);
+
+                GameScript game = GameScript.Get();
+                if (game != null)
+                    InvokeNoArgs(game, "SetIOMouseOverNull");
+                if (!fromBodyDisassembly)
+                    return;
+                if (mode.GetCurrentMode() != gameMode.Garage)
+                    mode.SetCurrentMode(gameMode.Garage);
+            }
 
             internal static void OnGameModeChanged(gameMode currentMode)
             {
                 if (!IsInspectionSceneActive()) {
                     failSafeExitPending = false;
+                    blockBodyDisassemblyUntilMouseOverClear = false;
+                    sharpEyeEntryPending = false;
                     return;
                 }
 
                 bool wasActive = examineModeSessionActive;
                 bool active = IsInspectionMode(currentMode);
-                if (!active && !IsTransientUiMode(currentMode)) {
-                    returnMode = currentMode;
-                    hasReturnMode = true;
-                }
+                if (active)
+                    sharpEyeEntryPending = false;
                 examineModeSessionActive = active;
                 indicatorDirty = true;
 
@@ -82,6 +121,11 @@ namespace Cms21GameplayPlus
                     lastTickFrame = Time.frameCount;
 
                     int skillLevel = GetInspectionSkillLevel();
+                    CarLoader loader = ResolveInspectionLoader(raycast);
+                    if (IsOutsideInspectionRange(loader)) {
+                        ExitInspectionMode();
+                        return;
+                    }
                     InspectionVisualSystem.EnsureInitialized(raycast,
                         skillLevel);
                     if (!InspectionVisualSystem.IsActive) {
@@ -93,10 +137,6 @@ namespace Cms21GameplayPlus
                         InspectionPresentationSystem.Clear();
                         return;
                     }
-                    if (TryExitForViewOrDistance(
-                            InspectionVisualSystem.Loader))
-                        return;
-
                     InspectionHoverState hover = InspectionHoverSystem.Resolve(
                         raycast, skillLevel);
                     capturedExamineSystem = hover.System;
@@ -136,23 +176,47 @@ namespace Cms21GameplayPlus
             private static void CompleteFailSafeExit()
             {
                 failSafeExitPending = false;
+                ExitInspectionMode();
+            }
+
+            private static void ExitInspectionMode()
+            {
                 GameMode mode = GameMode.Get();
-                gameMode target;
-                if (!TryGetExitTarget(mode, out target)) {
+                if (mode == null) {
                     examineModeSessionActive = false;
                     capturedExamineSystem = null;
                     return;
                 }
-                mode.SetCurrentMode(target);
+
+                GameScript game = GameScript.Get();
+                if (game != null)
+                    InvokeNoArgs(game, "SetIOMouseOverNull");
+                blockBodyDisassemblyUntilMouseOverClear = true;
+                if (mode.GetCurrentMode() != gameMode.Garage)
+                    mode.SetCurrentMode(gameMode.Garage);
+            }
+
+            internal static bool ShouldBlockBodyDisassembly()
+            {
+                return sharpEyeEntryPending ||
+                    blockBodyDisassemblyUntilMouseOverClear;
             }
 
             internal static bool ShouldAllowNativeMouseOver()
             {
                 return !IsInspectionSceneActive() ||
-                    !examineModeSessionActive || !IsExamineGarageModeActive();
+                    (!sharpEyeEntryPending &&
+                        !blockBodyDisassemblyUntilMouseOverClear &&
+                    (!examineModeSessionActive ||
+                            !IsExamineGarageModeActive()));
             }
 
-            private static bool TryExitForViewOrDistance(CarLoader loader)
+            internal static void OnNativeMouseOverCleared()
+            {
+                blockBodyDisassemblyUntilMouseOverClear = false;
+            }
+
+            private static bool IsOutsideInspectionRange(CarLoader loader)
             {
                 if (!IsValidUnityObject(loader) || !EnsureProximity(loader) ||
                     !IsValidUnityObject(proximityRoot))
@@ -171,70 +235,52 @@ namespace Cms21GameplayPlus
                 float dx = position.x - nearest.x;
                 float dz = position.z - nearest.z;
                 float distance = Mathf.Sqrt(dx * dx + dz * dz);
-                bool visible = IsProximityBoundsVisible(camera, position);
-                if (visible && distance <= proximityExitDistance)
-                    return false;
-
-                GameMode mode = GameMode.Get();
-                gameMode target;
-                if (!TryGetExitTarget(mode, out target))
-                    return false;
-
-                mode.SetCurrentMode(target);
-                return true;
+                if (!proximityEntryRangeInitialized) {
+                    proximityEntryRangeInitialized = true;
+                    if (distance > proximityExitDistance) {
+                        proximityEntryRangeGraceActive = true;
+                        proximityEntryExitDistance = distance +
+                            ProximityEntryExitDelta;
+                    }
+                }
+                if (proximityEntryRangeGraceActive &&
+                    distance <= proximityExitDistance)
+                    proximityEntryRangeGraceActive = false;
+                float exitDistance = proximityEntryRangeGraceActive ?
+                    proximityEntryExitDistance : proximityExitDistance;
+                return distance > exitDistance ||
+                    IsOutsideInspectionViewport(camera);
             }
 
-            private static bool IsProximityBoundsVisible(Camera camera,
-                Vector3 cameraLocalPosition)
+            private static bool IsOutsideInspectionViewport(Camera camera)
             {
-                if (!IsValidUnityObject(camera) ||
-                    !IsValidUnityObject(proximityRoot))
-                    return true;
-                if (proximityLocalBounds.Contains(cameraLocalPosition))
-                    return true;
-
                 Vector3 min = proximityLocalBounds.min;
                 Vector3 max = proximityLocalBounds.max;
-                Vector3 center = proximityLocalBounds.center;
-                const float margin = 0.03f;
-                for (int x = 0; x < 3; x++) {
-                    float localX = x == 0 ? min.x :
-                        (x == 1 ? center.x : max.x);
-                    for (int y = 0; y < 3; y++) {
-                        float localY = y == 0 ? min.y :
-                            (y == 1 ? center.y : max.y);
-                        for (int z = 0; z < 3; z++) {
-                            float localZ = z == 0 ? min.z :
-                                (z == 1 ? center.z : max.z);
-                            Vector3 world = proximityRoot.TransformPoint(
-                                new Vector3(localX, localY, localZ));
-                            Vector3 viewport = camera.WorldToViewportPoint(world);
-                            if (viewport.z <= camera.nearClipPlane)
-                                continue;
-                            if (viewport.x >= -margin &&
-                                viewport.x <= 1f + margin &&
-                                viewport.y >= -margin &&
-                                viewport.y <= 1f + margin)
-                                return true;
+                int visibleCount = 0;
+
+                for (int x = 0; x < ViewportSampleX; x++) {
+                    float tx = (x + 0.5f) / ViewportSampleX;
+                    for (int y = 0; y < ViewportSampleY; y++) {
+                        float ty = (y + 0.5f) / ViewportSampleY;
+                        for (int z = 0; z < ViewportSampleZ; z++) {
+                            float tz = (z + 0.5f) / ViewportSampleZ;
+                            Vector3 local = new Vector3(
+                                Mathf.Lerp(min.x, max.x, tx),
+                                Mathf.Lerp(min.y, max.y, ty),
+                                Mathf.Lerp(min.z, max.z, tz));
+                            Vector3 viewport = camera.WorldToViewportPoint(
+                                proximityRoot.TransformPoint(local));
+                            if (viewport.z > 0f && viewport.x >= 0f &&
+                                viewport.x <= 1f && viewport.y >= 0f &&
+                                viewport.y <= 1f &&
+                                ++visibleCount >
+                                    MinimumVisibleViewportSamples)
+                                return false;
                         }
                     }
                 }
-                return false;
-            }
 
-            private static bool TryGetExitTarget(GameMode mode,
-                out gameMode target)
-            {
-                target = default(gameMode);
-                if (mode == null)
-                    return false;
-                if (hasReturnMode) {
-                    target = returnMode;
-                    return true;
-                }
-                target = mode.GetPreviousMode();
-                return !IsInspectionMode(target) &&
-                    !IsTransientUiMode(target);
+                return true;
             }
 
             private static bool EnsureProximity(CarLoader loader)
@@ -287,7 +333,7 @@ namespace Cms21GameplayPlus
                 proximityLoaderId = loaderId;
                 proximityRoot = root;
                 proximityLocalBounds = localBounds;
-                proximityExitDistance = width * 0.75f;
+                proximityExitDistance = width;
                 proximityReady = true;
                 return true;
             }
@@ -328,6 +374,9 @@ namespace Cms21GameplayPlus
                 proximityLocalBounds = new Bounds();
                 proximityExitDistance = 0f;
                 proximityRoot = null;
+                proximityEntryRangeInitialized = false;
+                proximityEntryRangeGraceActive = false;
+                proximityEntryExitDistance = 0f;
             }
 
             private static void BeginSession()

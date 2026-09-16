@@ -79,13 +79,17 @@ namespace Cms21GameplayPlus
                 .GetSceneByName("garage").isLoaded;
             bool junkyardStillLoaded = UnityEngine.SceneManagement.SceneManager
                 .GetSceneByName("Junkyard").isLoaded;
+            bool barnStillLoaded = UnityEngine.SceneManagement.SceneManager
+                .GetSceneByName("Barn").isLoaded;
             GlobalState.IsGarageSceneActive = garageStillLoaded;
             GlobalState.IsJunkyardSceneActive = junkyardStillLoaded;
+            GlobalState.IsBarnSceneActive = barnStillLoaded;
             if (sceneName == "garage")
                 SaveProfileMemory();
             if (!garageStillLoaded)
                 WarehouseMountSourceFeature.Reset();
-            if (!garageStillLoaded && !junkyardStillLoaded)
+            if (!garageStillLoaded && !junkyardStillLoaded &&
+                !barnStillLoaded)
                 SharpEyeShoppingListFeature.OnGarageSceneUnloaded();
         }
 
@@ -106,6 +110,7 @@ namespace Cms21GameplayPlus
                     PlayerPrefs.GetInt("selectedProfile", 0));
                 GlobalState.IsGarageSceneActive = true;
                 GlobalState.IsJunkyardSceneActive = false;
+                GlobalState.IsBarnSceneActive = false;
                 SharpEyeShoppingListFeature.OnGarageSceneInitialized(
                     GlobalState.LoadedProfileId);
                 GarageDoorStateFeature.OnGarageSceneInitialized();
@@ -117,6 +122,15 @@ namespace Cms21GameplayPlus
                     PlayerPrefs.GetInt("selectedProfile", 0));
                 GlobalState.IsGarageSceneActive = false;
                 GlobalState.IsJunkyardSceneActive = true;
+                GlobalState.IsBarnSceneActive = false;
+                SharpEyeShoppingListFeature.OnGarageSceneInitialized(
+                    GlobalState.LoadedProfileId);
+            } else if (sceneName == "Barn") {
+                GlobalState.LoadedProfileId = NormalizeProfileId(
+                    PlayerPrefs.GetInt("selectedProfile", 0));
+                GlobalState.IsGarageSceneActive = false;
+                GlobalState.IsJunkyardSceneActive = false;
+                GlobalState.IsBarnSceneActive = true;
                 SharpEyeShoppingListFeature.OnGarageSceneInitialized(
                     GlobalState.LoadedProfileId);
             }
