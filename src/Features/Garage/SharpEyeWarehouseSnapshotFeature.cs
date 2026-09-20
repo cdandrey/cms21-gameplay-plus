@@ -41,7 +41,8 @@ namespace Cms21GameplayPlus
 
         internal static void BeginRefresh(int profileId)
         {
-            if (!GlobalState.IsGarageSceneActive)
+            if (!SharpEyeShoppingListFeature.IsModifiedSharpEyeEnabled ||
+                !GlobalState.IsGarageSceneActive)
                 return;
 
             if (snapshotProfileId != profileId) {
@@ -57,7 +58,8 @@ namespace Cms21GameplayPlus
 
         internal static void Refresh()
         {
-            if (!GlobalState.IsGarageSceneActive)
+            if (!SharpEyeShoppingListFeature.IsModifiedSharpEyeEnabled ||
+                !GlobalState.IsGarageSceneActive)
                 return;
 
             Warehouse warehouse = GetWarehouse();
@@ -68,12 +70,16 @@ namespace Cms21GameplayPlus
 
         internal static void SubtractWarehouse(object remainingObject)
         {
+            if (!SharpEyeShoppingListFeature.IsModifiedSharpEyeEnabled)
+                return;
             SubtractSnapshot(remainingObject, WarehouseItems,
                 GetWarehouse() != null);
         }
 
         internal static void SubtractInventory(object remainingObject)
         {
+            if (!SharpEyeShoppingListFeature.IsModifiedSharpEyeEnabled)
+                return;
             SubtractSnapshot(remainingObject, InventoryItems,
                 GlobalState.IsGarageSceneActive && GetInventory() != null);
         }
@@ -532,6 +538,8 @@ namespace Cms21GameplayPlus
 
         private static bool Prefix(ref RectTransform __result)
         {
+            if (!SharpEyeShoppingListFeature.IsModifiedSharpEyeEnabled)
+                return true;
             if (!GlobalState.IsJunkyardSceneActive &&
                 !GlobalState.IsBarnSceneActive)
                 return true;

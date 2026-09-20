@@ -15,14 +15,6 @@ using CMS.Containers;
 
 namespace Cms21GameplayPlus
 {
-    internal enum BrakeLatheRepairabilityStatus
-    {
-        Available,
-        Partial,
-        Unavailable,
-        UnavailableByDefault,
-    }
-
     /// <summary>Extends brake-lathe part support and repair behavior.</summary>
     [HarmonyPatch]
     public static class BrakeLatheExtensionsFeature
@@ -129,27 +121,27 @@ namespace Cms21GameplayPlus
             Il2CppSystem.Collections.Generic.List<BaseItem> __result,
             Inventory __instance)
         {
-            if (!GlobalState.IsGarageSceneActive || Main.SettingsEntry == null ||
-                __result == null || __instance == null)
-                return;
-
-            Settings settings = Main.SettingsEntry.Value;
-            if (!settings.allowBrakeLatheFixDrumBrake &&
-                !settings.allowBrakeLatheFixGears &&
-                !settings.allowBrakeLatheFixFlywheel &&
-                !settings.allowBrakeLatheFixPulleys)
+            if (!GlobalState.IsGarageSceneActive || __result == null ||
+                __instance == null ||
+                !RepairabilityManager.RepairStationRoutingActive)
                 return;
 
             HashSet<Item> existing = new HashSet<Item>();
-            foreach (BaseItem baseItem in __result) {
+            for (int index = __result.Count - 1; index >= 0; index--) {
+                BaseItem baseItem = __result[index];
                 Item item = baseItem != null ? baseItem.TryCast<Item>() : null;
-                if (item != null)
-                    existing.Add(item);
+                if (item == null || RepairabilityManager.GetRepairStation(
+                        item.ID) != RepairStation.Lathe) {
+                    __result.RemoveAt(index);
+                    continue;
+                }
+                existing.Add(item);
             }
 
             GameInventory gameInventory = Singleton<GameInventory>.Instance;
             foreach (Item item in __instance.items) {
-                if (!IsEnabledExtraPart(item, settings) ||
+                if (item == null || RepairabilityManager.GetRepairStation(
+                        item.ID) != RepairStation.Lathe ||
                     !RepairabilityManager.HasRepairGroup(
                         gameInventory, item.ID) ||
                     item.Condition <= GlobalData.JunkCondition ||
@@ -587,130 +579,6 @@ namespace Cms21GameplayPlus
             return hasBounds;
         }
 
-        internal static IEnumerable<string> GetSupportedRepairabilityPartIds()
-        {
-            yield return "pokrywaBeben_1";
-            foreach (string partId in GearPartIds)
-                yield return partId;
-            foreach (string partId in ClutchDiscPartIds)
-                yield return partId;
-            foreach (string partId in PulleyPartIds)
-                yield return partId;
-        }
 
-        internal static void GetRepairabilityStatuses(
-            GameInventory inventory, IDictionary<string, int> repairGroups,
-            bool useDefaultRepairability,
-            out BrakeLatheRepairabilityStatus drumStatus,
-            out BrakeLatheRepairabilityStatus gearsStatus,
-            out BrakeLatheRepairabilityStatus clutchDiscsStatus,
-            out BrakeLatheRepairabilityStatus pulleysStatus)
-        {
-            drumStatus = GetRepairabilityStatus(inventory,
-                new string[] { "pokrywaBeben_1" }, useDefaultRepairability,
-                repairGroups);
-            gearsStatus = GetRepairabilityStatus(inventory, GearPartIds,
-                useDefaultRepairability, repairGroups);
-            clutchDiscsStatus = GetRepairabilityStatus(inventory,
-                ClutchDiscPartIds, useDefaultRepairability, repairGroups);
-            pulleysStatus = GetRepairabilityStatus(inventory, PulleyPartIds,
-                useDefaultRepairability, repairGroups);
-        }
-
-        internal static bool SynchronizeRepairabilitySettings(
-            GameInventory inventory, out BrakeLatheRepairabilityStatus drumStatus,
-            out BrakeLatheRepairabilityStatus gearsStatus,
-            out BrakeLatheRepairabilityStatus clutchDiscsStatus,
-            out BrakeLatheRepairabilityStatus pulleysStatus)
-        {
-            bool useDefaultRepairability = Main.SettingsEntry != null &&
-                !Main.SettingsEntry.Value.modifyRepairGroups;
-            GetRepairabilityStatuses(inventory, null,
-                useDefaultRepairability, out drumStatus, out gearsStatus,
-                out clutchDiscsStatus, out pulleysStatus);
-
-            if (Main.SettingsEntry == null)
-                return false;
-
-            Settings settings = Main.SettingsEntry.Value;
-            bool changed = false;
-            if (IsUnavailable(drumStatus) &&
-                settings.allowBrakeLatheFixDrumBrake) {
-                settings.allowBrakeLatheFixDrumBrake = false;
-                changed = true;
-            }
-            if (IsUnavailable(gearsStatus) && settings.allowBrakeLatheFixGears) {
-                settings.allowBrakeLatheFixGears = false;
-                changed = true;
-            }
-            if (IsUnavailable(clutchDiscsStatus) &&
-                settings.allowBrakeLatheFixFlywheel) {
-                settings.allowBrakeLatheFixFlywheel = false;
-                changed = true;
-            }
-            if (IsUnavailable(pulleysStatus) &&
-                settings.allowBrakeLatheFixPulleys) {
-                settings.allowBrakeLatheFixPulleys = false;
-                changed = true;
-            }
-            return changed;
-        }
-
-        internal static bool IsAvailable(BrakeLatheRepairabilityStatus status)
-        {
-            return !IsUnavailable(status);
-        }
-
-        private static bool IsUnavailable(
-            BrakeLatheRepairabilityStatus status)
-        {
-            return status == BrakeLatheRepairabilityStatus.Unavailable ||
-                status == BrakeLatheRepairabilityStatus.UnavailableByDefault;
-        }
-
-        private static BrakeLatheRepairabilityStatus GetRepairabilityStatus(
-            GameInventory inventory, IEnumerable<string> partIds,
-            bool useDefaultRepairability,
-            IDictionary<string, int> repairGroups)
-        {
-            int existing = 0;
-            int repairable = 0;
-            foreach (string partId in partIds) {
-                if (inventory == null ||
-                    !inventory.ExistsInPartProperty(partId))
-                    continue;
-                existing++;
-                int repairGroup;
-                bool hasRepairGroup = repairGroups != null &&
-                    repairGroups.TryGetValue(partId, out repairGroup)
-                        ? repairGroup != 0
-                        : RepairabilityManager.HasRepairGroup(inventory,
-                            partId);
-                if (hasRepairGroup)
-                    repairable++;
-            }
-
-            if (existing == 0 || repairable == existing)
-                return BrakeLatheRepairabilityStatus.Available;
-            if (repairable > 0)
-                return BrakeLatheRepairabilityStatus.Partial;
-            return useDefaultRepairability
-                ? BrakeLatheRepairabilityStatus.UnavailableByDefault
-                : BrakeLatheRepairabilityStatus.Unavailable;
-        }
-
-        private static bool IsEnabledExtraPart(Item item, Settings settings)
-        {
-            if (item == null)
-                return false;
-            if (settings.allowBrakeLatheFixDrumBrake && item.ID == "pokrywaBeben_1")
-                return true;
-            if (settings.allowBrakeLatheFixGears && GearPartIds.Contains(item.ID))
-                return true;
-            if (settings.allowBrakeLatheFixFlywheel &&
-                ClutchDiscPartIds.Contains(item.ID))
-                return true;
-            return settings.allowBrakeLatheFixPulleys && PulleyPartIds.Contains(item.ID);
-        }
     }
 }

@@ -7,7 +7,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$scriptRevision = "r015"
+$scriptRevision = "r016"
 $configuration = "Release"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $projectFile = Join-Path $repoRoot "CMS21GameplayPlus.csproj"
@@ -42,7 +42,9 @@ $releaseResourceFiles = @(
     "SkillIndicators\SI_SkillGlazier.png",
     "SkillIndicators\SI_SkillTailor.png",
     "SkillIndicators\SI_SkillTurner.png",
-    "SkillIndicators\SI_SkillWelder.png"
+    "SkillIndicators\SI_SkillWelder.png",
+    "RepairSounds\RS_SewingMachineRepair.wav",
+    "RepairSounds\RS_GlassRepair.wav"
 )
 
 function Get-ProjectLibraryReferences {

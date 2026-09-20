@@ -32,6 +32,14 @@ namespace Cms21GameplayPlus
         private const float CursorVisualCompletionScale = 1.05f;
         private const int MaximumInspectionSkillLevel = 6;
 
+        internal static bool IsModifiedSharpEyeEnabled
+        {
+            get {
+                return Main.SettingsEntry != null &&
+                    Main.SettingsEntry.Value.modifiedSharpEyeSkill;
+            }
+        }
+
         private enum PurchaseKind
         {
             Part,
@@ -332,6 +340,9 @@ namespace Cms21GameplayPlus
 
         internal static void OnGarageSceneInitialized(int profileId)
         {
+            if (!IsModifiedSharpEyeEnabled)
+                return;
+
             shoppingListGeneration++;
             shoppingListWorkerRunning = false;
             examineModeSessionActive = false;
@@ -485,6 +496,9 @@ namespace Cms21GameplayPlus
         internal static void ApplyInspectionSkillDescription(string key,
             ref string result)
         {
+            if (!IsModifiedSharpEyeEnabled)
+                return;
+
             string additionKey;
             string sourceIncrement;
             int level;
@@ -806,6 +820,8 @@ namespace Cms21GameplayPlus
         internal static bool ShouldAllowPartExamine(PartScript part,
             bool requested)
         {
+            if (!IsModifiedSharpEyeEnabled)
+                return true;
             if (!requested || processingCustomPartExamine)
                 return true;
             if (!IsValidUnityObject(part))
@@ -824,6 +840,8 @@ namespace Cms21GameplayPlus
 
         internal static void HandlePartExamine(PartScript part, bool requested)
         {
+            if (!IsModifiedSharpEyeEnabled)
+                return;
             if (!requested || !IsValidUnityObject(part) ||
                 !processingCustomPartExamine)
                 return;
@@ -837,6 +855,8 @@ namespace Cms21GameplayPlus
 
         internal static void ObserveShopListAdd(string id, string suffix)
         {
+            if (!IsModifiedSharpEyeEnabled)
+                return;
             if (!IsInspectionSceneActive() || suppressShopListObserver ||
                 string.IsNullOrEmpty(id))
                 return;
@@ -850,6 +870,9 @@ namespace Cms21GameplayPlus
         internal static bool PrepareGameModeChange(GameMode mode,
             gameMode requestedMode)
         {
+            if (!IsModifiedSharpEyeEnabled)
+                return true;
+
             if (mode != null && requestedMode == gameMode.GarageDisassemble &&
                 IsInspectionSceneActive()) {
                 try {
@@ -870,7 +893,7 @@ namespace Cms21GameplayPlus
         internal static void HandleGameModeChanged(GameMode mode,
             gameMode requestedMode)
         {
-            if (mode == null)
+            if (!IsModifiedSharpEyeEnabled || mode == null)
                 return;
 
             gameMode currentMode;
@@ -885,18 +908,24 @@ namespace Cms21GameplayPlus
 
         internal static bool CaptureExamineGarageRaycast(Raycast raycast)
         {
+            if (!IsModifiedSharpEyeEnabled)
+                return true;
             return NativeInspectionModeReplacement.ShouldRunNativeRaycast(
                 raycast);
         }
 
         internal static bool CaptureExamineConditionRaycast(Raycast raycast)
         {
+            if (!IsModifiedSharpEyeEnabled)
+                return true;
             return NativeInspectionModeReplacement.ShouldRunNativeRaycast(
                 raycast);
         }
 
         internal static void HandleExamineConditionRaycast(Raycast raycast)
         {
+            if (!IsModifiedSharpEyeEnabled)
+                return;
             NativeInspectionModeReplacement.Tick(raycast);
         }
 
@@ -1814,6 +1843,8 @@ namespace Cms21GameplayPlus
 
         internal static void HandleExamineGarageRaycast(Raycast raycast)
         {
+            if (!IsModifiedSharpEyeEnabled)
+                return;
             NativeInspectionModeReplacement.Tick(raycast);
         }
 
@@ -3852,11 +3883,14 @@ namespace Cms21GameplayPlus
 
         internal static bool ShouldAllowNativeMouseOver()
         {
-            return NativeInspectionModeReplacement.ShouldAllowNativeMouseOver();
+            return !IsModifiedSharpEyeEnabled ||
+                NativeInspectionModeReplacement.ShouldAllowNativeMouseOver();
         }
 
         internal static void HandleNativeMouseOverCleared()
         {
+            if (!IsModifiedSharpEyeEnabled)
+                return;
             NativeInspectionModeReplacement.OnNativeMouseOverCleared();
         }
 
@@ -3936,6 +3970,8 @@ namespace Cms21GameplayPlus
         internal static bool ShouldAllowNativeExamineHintShow(
             ControlDescription control)
         {
+            if (!IsModifiedSharpEyeEnabled)
+                return true;
             if (!IsInspectionSceneActive() ||
                 !examineModeSessionActive || !IsExamineGarageModeActive() ||
                 !IsValidUnityObject(control) ||

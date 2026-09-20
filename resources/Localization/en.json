@@ -40,5 +40,14 @@
   "LOC_RepairSkill6Name": "Tailor",
   "LOC_RepairSkill6Description": "Allows repair of parts made from any type of leather or textile material.",
   "LOC_RepairSkillRepairRequirements": "Required for repair: {0}.",
-  "LOC_RepairSkillRestorerRequirement": "Restorer {0}"
+  "LOC_RepairSkillRestorerRequirement": "Restorer {0}",
+  "LOC_WelderRepairUse": "REPAIR PARTS",
+  "LOC_RepairStationChassis": "CHASSIS REPAIR WORKBENCH",
+  "LOC_RepairStationEngine": "ENGINE REPAIR WORKBENCH",
+  "LOC_RepairStationGlass": "GLASS REPAIR WORKBENCH",
+  "LOC_RepairStationInterior": "INTERIOR REPAIR WORKBENCH",
+  "LOC_RepairStationElectrical": "ELECTRICAL REPAIR WORKBENCH",
+  "LOC_RepairStationLathe": "BRAKE LATHE",
+  "LOC_RepairStationPowertrain": "POWERTRAIN REPAIR WORKBENCH",
+  "LOC_RepairStationBody": "BODY REPAIR TABLE"
 }

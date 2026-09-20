@@ -54,10 +54,8 @@ namespace Cms21GameplayPlus
             DetectPlatform();
             bool melonDebug = Environment.GetCommandLineArgs().Contains("--melonloader.debug");
             LoadSettings();
-            SharpEyeInspectionRules.Load();
-            UiIntegrationBridge.SyncBrakeDrumRepairability(
-                SettingsEntry.Value.allowBrakeLatheFixDrumBrake &&
-                RepairabilityManager.BrakeDrumLatheAvailable);
+            if (SettingsEntry.Value.modifiedSharpEyeSkill)
+                SharpEyeInspectionRules.Load();
             LoadProfileMemory();
             ModLogger.ConfigureUnityLogForwarding(melonDebug);
             ApplyHarmonyPatches();
@@ -115,8 +113,6 @@ namespace Cms21GameplayPlus
                     GlobalState.LoadedProfileId);
                 GarageDoorStateFeature.OnGarageSceneInitialized();
                 WarehouseMountSourceFeature.BeginRefreshAfterGarageLoad();
-                UiIntegrationBridge.SyncBrakeDrumRepairability(
-                    SettingsEntry.Value.allowBrakeLatheFixDrumBrake);
             } else if (sceneName == "Junkyard") {
                 GlobalState.LoadedProfileId = NormalizeProfileId(
                     PlayerPrefs.GetInt("selectedProfile", 0));

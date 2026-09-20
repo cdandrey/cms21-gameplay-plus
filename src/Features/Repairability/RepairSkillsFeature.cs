@@ -29,7 +29,11 @@ namespace Cms21GameplayPlus
 {
     public static class RepairSkillRules
     {
-        private static int GetRepairRequirementsMask(string partId)
+        public static bool IsEnabled {
+            get { return RepairSkillsFeature.IsEnabled; }
+        }
+
+        public static int GetRepairRequirementsMask(string partId)
         {
             return RepairSkillsFeature.IsEnabled
                 ? GetRepairRequirementsMask(partId,
@@ -349,9 +353,9 @@ namespace Cms21GameplayPlus
 
                 int requirementsMask = RepairSkillRules
                     .GetRepairRequirementsMask(item.ID, inventory);
-                if (!RepairabilityManager.AreRepairRequirementsSatisfied(
-                        requirementsMask, repairLevel, unlockedMask))
-                    entry.IsLocked = true;
+                entry.IsLocked =
+                    !RepairabilityManager.AreRepairRequirementsSatisfied(
+                        requirementsMask, repairLevel, unlockedMask);
             }
         }
 
@@ -1039,6 +1043,7 @@ namespace Cms21GameplayPlus
         private static void Postfix(ref Il2CppSystem.Collections.Generic.List<
             ChoosePartDownItem> __result)
         {
+            RepairabilityManager.FilterDefaultRepairStationItems(__result);
             RepairSkillsFeature.MarkLockedRepairItems(__result);
         }
     }

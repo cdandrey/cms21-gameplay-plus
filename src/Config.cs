@@ -32,6 +32,8 @@ namespace Cms21GameplayPlus
     {
         [Tomlet.Attributes.TomlInlineComment("Skip the part-repair minigame")]
         public bool bypassPartRepairMinigame = false;
+        [Tomlet.Attributes.TomlInlineComment("Skip the body-part-repair minigame")]
+        public bool bypassBodyRepairMinigame = false;
         [Tomlet.Attributes.TomlInlineComment("Skip the wheel-balancing minigame")]
         public bool bypassWheelBalanceMinigame = false;
         [Tomlet.Attributes.TomlInlineComment("Skip the wheel-alignment minigame")]
@@ -46,18 +48,14 @@ namespace Cms21GameplayPlus
         public bool bypassEcuTuningMinigame = false;
         [Tomlet.Attributes.TomlInlineComment("Apply Repairability.cfg changes to game repair groups")]
         public bool modifyRepairGroups = true;
-        [Tomlet.Attributes.TomlInlineComment("Replace the native walking-speed skill with specialized repair skills")]
+        [Tomlet.Attributes.TomlInlineComment("Enable the modified Sharp Eye skill and custom inspection system")]
+        public bool modifiedSharpEyeSkill = true;
+        [Tomlet.Attributes.TomlInlineComment("Enable repair specializations and their part requirements")]
         public bool specializedRepairSkills = true;
+        [Tomlet.Attributes.TomlInlineComment("Split repairable parts between specialized garage repair stations")]
+        public bool specializedRepairStations = true;
         [Tomlet.Attributes.TomlInlineComment("Walking-speed level used while specialized repair skills are enabled; Level0 keeps the native saved progression")]
         public WalkingSpeedLevel walkingSpeedLevel = WalkingSpeedLevel.Level6;
-        [Tomlet.Attributes.TomlInlineComment("Allow repairing drum brakes on the brake lathe")]
-        public bool allowBrakeLatheFixDrumBrake = true;
-        [Tomlet.Attributes.TomlInlineComment("Allow repairing gears on the brake lathe")]
-        public bool allowBrakeLatheFixGears = true;
-        [Tomlet.Attributes.TomlInlineComment("Allow repairing flywheels and clutch pressure plates on the brake lathe")]
-        public bool allowBrakeLatheFixFlywheel = true;
-        [Tomlet.Attributes.TomlInlineComment("Allow repairing pulleys on the brake lathe")]
-        public bool allowBrakeLatheFixPulleys = true;
         [Tomlet.Attributes.TomlInlineComment("Brake-lathe processing duration")]
         public BrakeLatheProcessingDuration brakeLatheProcessingDuration =
             BrakeLatheProcessingDuration.Medium;

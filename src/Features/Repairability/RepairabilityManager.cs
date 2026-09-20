@@ -26,6 +26,19 @@ namespace Cms21GameplayPlus
         public string[] partIDs;
     }
 
+    internal enum RepairStation
+    {
+        Default,
+        Chassis,
+        Engine,
+        Glass,
+        Interior,
+        Electrical,
+        Powertrain,
+        Lathe,
+        Welder,
+    }
+
     public static class RepairabilityManager
     {
         internal const int RepairLevelMask = 0xFF;
@@ -43,6 +56,12 @@ namespace Cms21GameplayPlus
         private const string ForcedRepairabilityGroupPrefix = "Repairability";
         private const string RepairStationLatheGroupName = "RepairStationLathe";
         private const string RepairStationWelderGroupName = "RepairStationWelder";
+        private const string RepairStationChassisGroupName = "RepairStationChassis";
+        private const string RepairStationEngineGroupName = "RepairStationEngine";
+        private const string RepairStationGlassGroupName = "RepairStationGlass";
+        private const string RepairStationInteriorGroupName = "RepairStationInterior";
+        private const string RepairStationElectricalGroupName = "RepairStationElectrical";
+        private const string RepairStationPowertrainGroupName = "RepairStationPowertrain";
 
         private sealed class PartRequirementDefinition
         {
@@ -57,10 +76,16 @@ namespace Cms21GameplayPlus
         private static bool repairRequirementsLoaded;
         private static readonly Dictionary<string, int> RepairRequirements =
             new Dictionary<string, int>(StringComparer.Ordinal);
-        private static Dictionary<string, int> defaultBrakeLatheRepairGroups;
+        private static readonly Dictionary<string, RepairStation> RepairStations =
+            new Dictionary<string, RepairStation>(StringComparer.Ordinal);
 
         public static bool CustomRepairabilityActive { get; private set; }
-        public static bool BrakeDrumLatheAvailable { get; private set; } = true;
+        internal static bool RepairStationRoutingActive { get; private set; }
+        internal static bool SpecializedRepairStationsActive { get; private set; }
+        internal static RepairStation ActiveRepairStation {
+            get { return activeRepairStation; }
+        }
+        private static RepairStation activeRepairStation = RepairStation.Default;
 
         internal static int GetRepairRequirementsMask(string partID,
             GameInventory inventory)
@@ -379,12 +404,109 @@ namespace Cms21GameplayPlus
             return false;
         }
 
+        private static void BuildRepairStations(
+            RepairabilityFileConfig config)
+        {
+            RepairStations.Clear();
+            RepairStationRoutingActive = config != null && config.enabled;
+            SpecializedRepairStationsActive = RepairStationRoutingActive &&
+                Main.SettingsEntry.Value.specializedRepairStations;
+            if (!RepairStationRoutingActive)
+                return;
+
+            RepairabilityFileGroup[] groups = config.Group ??
+                new RepairabilityFileGroup[0];
+            for (int groupIndex = 0; groupIndex < groups.Length; groupIndex++) {
+                RepairabilityFileGroup group = groups[groupIndex];
+                if (group == null)
+                    continue;
+
+                RepairStation station;
+                if (!TryGetRepairStation(group.name, out station) ||
+                    (!SpecializedRepairStationsActive &&
+                        station != RepairStation.Lathe &&
+                        station != RepairStation.Welder))
+                    continue;
+
+                string[] partIDs = group.partIDs ?? new string[0];
+                for (int partIndex = 0; partIndex < partIDs.Length;
+                    partIndex++) {
+                    string partID = partIDs[partIndex] != null
+                        ? partIDs[partIndex].Trim() : null;
+                    if (!string.IsNullOrEmpty(partID))
+                        RepairStations[partID] = station;
+                }
+            }
+        }
+
+        internal static RepairStation GetRepairStation(string partID)
+        {
+            if (!RepairStationRoutingActive || string.IsNullOrEmpty(partID))
+                return RepairStation.Default;
+
+            RepairStation station;
+            return RepairStations.TryGetValue(partID, out station)
+                ? station : RepairStation.Default;
+        }
+
+        internal static void SetActiveRepairStation(RepairStation station)
+        {
+            activeRepairStation = station;
+        }
+
+        internal static void FilterDefaultRepairStationItems(
+            Il2CppSystem.Collections.Generic.List<ChoosePartDownItem> items)
+        {
+            if (!RepairStationRoutingActive || items == null)
+                return;
+
+            for (int index = items.Count - 1; index >= 0; index--) {
+                ChoosePartDownItem entry = items[index];
+                BaseItem baseItem = entry != null ? entry.BaseItem : null;
+                Item item = baseItem != null ? baseItem.TryCast<Item>() : null;
+                if (item != null &&
+                    GetRepairStation(item.ID) != activeRepairStation)
+                    items.RemoveAt(index);
+            }
+        }
+
         private static bool IsRepairStationGroup(string groupName)
         {
-            return string.Equals(groupName, RepairStationLatheGroupName,
-                    StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(groupName, RepairStationWelderGroupName,
-                    StringComparison.OrdinalIgnoreCase);
+            RepairStation station;
+            return TryGetRepairStation(groupName, out station);
+        }
+
+        private static bool TryGetRepairStation(string groupName,
+            out RepairStation station)
+        {
+            station = RepairStation.Default;
+            if (string.Equals(groupName, RepairStationLatheGroupName,
+                    StringComparison.OrdinalIgnoreCase))
+                station = RepairStation.Lathe;
+            else if (string.Equals(groupName, RepairStationWelderGroupName,
+                    StringComparison.OrdinalIgnoreCase))
+                station = RepairStation.Welder;
+            else if (string.Equals(groupName, RepairStationChassisGroupName,
+                    StringComparison.OrdinalIgnoreCase))
+                station = RepairStation.Chassis;
+            else if (string.Equals(groupName, RepairStationEngineGroupName,
+                    StringComparison.OrdinalIgnoreCase))
+                station = RepairStation.Engine;
+            else if (string.Equals(groupName, RepairStationGlassGroupName,
+                    StringComparison.OrdinalIgnoreCase))
+                station = RepairStation.Glass;
+            else if (string.Equals(groupName, RepairStationInteriorGroupName,
+                    StringComparison.OrdinalIgnoreCase))
+                station = RepairStation.Interior;
+            else if (string.Equals(groupName, RepairStationElectricalGroupName,
+                    StringComparison.OrdinalIgnoreCase))
+                station = RepairStation.Electrical;
+            else if (string.Equals(groupName, RepairStationPowertrainGroupName,
+                    StringComparison.OrdinalIgnoreCase))
+                station = RepairStation.Powertrain;
+            else
+                return false;
+            return true;
         }
 
         private static bool EqualsAny(string value, params string[] variants)
@@ -412,8 +534,6 @@ namespace Cms21GameplayPlus
                 return false;
             }
 
-            EnsureDefaultBrakeLatheRepairGroups(inventory);
-
             RepairabilityFileConfig config = null;
             if (File.Exists(GlobalConfig.cfgRepairability)) {
                 try {
@@ -426,6 +546,8 @@ namespace Cms21GameplayPlus
                     return false;
                 }
             }
+
+            BuildRepairStations(config);
 
             bool applyConfiguredRepairLevels =
                 Main.SettingsEntry.Value.modifyRepairGroups &&
@@ -444,7 +566,9 @@ namespace Cms21GameplayPlus
             try {
                 BuildRepairRequirements(config, inventory,
                     applyConfiguredRepairLevels);
-                SynchronizeBrakeLatheAvailability(inventory);
+                UiIntegrationBridge.SyncBrakeDrumRepairability(
+                    GetRepairStation("pokrywaBeben_1") == RepairStation.Lathe &&
+                    HasRepairGroup(inventory, "pokrywaBeben_1"));
                 applied = true;
                 return true;
             } catch (Exception exception) {
@@ -455,114 +579,6 @@ namespace Cms21GameplayPlus
                 return false;
             }
         }
-        private static void SynchronizeBrakeLatheAvailability(
-            GameInventory inventory)
-        {
-            BrakeLatheRepairabilityStatus drumStatus;
-            BrakeLatheRepairabilityStatus gearsStatus;
-            BrakeLatheRepairabilityStatus clutchDiscsStatus;
-            BrakeLatheRepairabilityStatus pulleysStatus;
-            bool settingsChanged = BrakeLatheExtensionsFeature
-                .SynchronizeRepairabilitySettings(inventory,
-                    out drumStatus, out gearsStatus,
-                    out clutchDiscsStatus, out pulleysStatus);
-
-            BrakeLatheRepairabilityStatus defaultDrumStatus;
-            BrakeLatheRepairabilityStatus defaultGearsStatus;
-            BrakeLatheRepairabilityStatus defaultClutchDiscsStatus;
-            BrakeLatheRepairabilityStatus defaultPulleysStatus;
-            BrakeLatheExtensionsFeature.GetRepairabilityStatuses(inventory,
-                defaultBrakeLatheRepairGroups, true,
-                out defaultDrumStatus, out defaultGearsStatus,
-                out defaultClutchDiscsStatus, out defaultPulleysStatus);
-
-            BrakeLatheRepairabilityStatus modifiedDrumStatus = drumStatus;
-            BrakeLatheRepairabilityStatus modifiedGearsStatus = gearsStatus;
-            BrakeLatheRepairabilityStatus modifiedClutchDiscsStatus =
-                clutchDiscsStatus;
-            BrakeLatheRepairabilityStatus modifiedPulleysStatus =
-                pulleysStatus;
-            if (Main.SettingsEntry != null &&
-                !Main.SettingsEntry.Value.modifyRepairGroups) {
-                Dictionary<string, int> configuredRepairGroups =
-                    GetConfiguredBrakeLatheRepairGroups();
-                BrakeLatheExtensionsFeature.GetRepairabilityStatuses(
-                    inventory, configuredRepairGroups, false,
-                    out modifiedDrumStatus, out modifiedGearsStatus,
-                    out modifiedClutchDiscsStatus,
-                    out modifiedPulleysStatus);
-            }
-
-            PublishBrakeLatheAvailability(drumStatus, gearsStatus,
-                clutchDiscsStatus, pulleysStatus, modifiedDrumStatus,
-                modifiedGearsStatus, modifiedClutchDiscsStatus,
-                modifiedPulleysStatus, defaultDrumStatus,
-                defaultGearsStatus, defaultClutchDiscsStatus,
-                defaultPulleysStatus);
-            if (settingsChanged)
-                Main.SaveSettings();
-        }
-
-        private static void EnsureDefaultBrakeLatheRepairGroups(
-            GameInventory inventory)
-        {
-            if (defaultBrakeLatheRepairGroups != null)
-                return;
-
-            defaultBrakeLatheRepairGroups =
-                new Dictionary<string, int>(StringComparer.Ordinal);
-            foreach (string partId in BrakeLatheExtensionsFeature
-                .GetSupportedRepairabilityPartIds()) {
-                if (!inventory.ExistsInPartProperty(partId))
-                    continue;
-                PartProperty property = inventory.GetItemProperty(partId);
-                if (property != null)
-                    defaultBrakeLatheRepairGroups[partId] =
-                        property.RepairGroup;
-            }
-        }
-
-        private static Dictionary<string, int>
-            GetConfiguredBrakeLatheRepairGroups()
-        {
-            Dictionary<string, int> result = defaultBrakeLatheRepairGroups !=
-                null
-                    ? new Dictionary<string, int>(
-                        defaultBrakeLatheRepairGroups, StringComparer.Ordinal)
-                    : new Dictionary<string, int>(StringComparer.Ordinal);
-            if (!File.Exists(GlobalConfig.cfgRepairability))
-                return result;
-
-            try {
-                RepairabilityFileConfig config =
-                    TomletMain.To<RepairabilityFileConfig>(
-                        TomlParser.ParseFile(GlobalConfig.cfgRepairability));
-                if (config == null || !config.enabled)
-                    return result;
-
-                int duplicateFunctionalAssignments;
-                int invalidGroups;
-                Dictionary<string, PartRequirementDefinition> definitions =
-                    BuildRequirementDefinitions(config,
-                        out duplicateFunctionalAssignments, out invalidGroups);
-                string[] partIDs = new string[result.Count];
-                result.Keys.CopyTo(partIDs, 0);
-                for (int index = 0; index < partIDs.Length; index++) {
-                    string partID = partIDs[index];
-                    PartRequirementDefinition definition;
-                    if (!definitions.TryGetValue(partID, out definition))
-                        continue;
-                    result[partID] = ResolveRepairLevel(definition,
-                        result[partID]);
-                }
-            } catch (Exception exception) {
-                ModLogger.Log("[Repairability] Failed to evaluate configured " +
-                    "brake-lathe dependencies." + Environment.NewLine +
-                    exception, Types.LoggingLevels.Warning);
-            }
-            return result;
-        }
-
         public static bool HasRepairGroup(GameInventory inventory,
             string partID)
         {
@@ -571,32 +587,6 @@ namespace Cms21GameplayPlus
                 return false;
             PartProperty property = inventory.GetItemProperty(partID);
             return property != null && property.RepairGroup != 0;
-        }
-
-        private static void PublishBrakeLatheAvailability(
-            BrakeLatheRepairabilityStatus drum,
-            BrakeLatheRepairabilityStatus gears,
-            BrakeLatheRepairabilityStatus clutchDiscs,
-            BrakeLatheRepairabilityStatus pulleys,
-            BrakeLatheRepairabilityStatus modifiedDrum,
-            BrakeLatheRepairabilityStatus modifiedGears,
-            BrakeLatheRepairabilityStatus modifiedClutchDiscs,
-            BrakeLatheRepairabilityStatus modifiedPulleys,
-            BrakeLatheRepairabilityStatus defaultDrum,
-            BrakeLatheRepairabilityStatus defaultGears,
-            BrakeLatheRepairabilityStatus defaultClutchDiscs,
-            BrakeLatheRepairabilityStatus defaultPulleys)
-        {
-            BrakeDrumLatheAvailable =
-                BrakeLatheExtensionsFeature.IsAvailable(drum);
-            UiIntegrationBridge.SyncBrakeLatheRepairabilityDependencies(
-                modifiedDrum, modifiedGears, modifiedClutchDiscs,
-                modifiedPulleys, defaultDrum, defaultGears,
-                defaultClutchDiscs, defaultPulleys);
-            if (Main.SettingsEntry != null)
-                UiIntegrationBridge.SyncBrakeDrumRepairability(
-                    Main.SettingsEntry.Value.allowBrakeLatheFixDrumBrake &&
-                    BrakeLatheExtensionsFeature.IsAvailable(drum));
         }
 
         public static bool IsRepairable(Item item) {
@@ -618,10 +608,8 @@ namespace Cms21GameplayPlus
                 case "tarczaWentylowana_2":
                 case "tarczaWentylowana_2B":
                 case "tarczaWentylowana_3":
-                    return true;
-                case "pokrywaBeben_1":
-                    return Main.SettingsEntry != null &&
-                        Main.SettingsEntry.Value.allowBrakeLatheFixDrumBrake;
+                    return !RepairStationRoutingActive ||
+                        GetRepairStation(item.ID) == RepairStation.Lathe;
                 default:
                     return false;
             }

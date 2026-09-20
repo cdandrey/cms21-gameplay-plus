@@ -53,12 +53,14 @@ consumed; absence of UI+ is a no-op.
 
 #### Repairability configuration
 
-`modifyRepairGroups` controls whether `Repairability.cfg` is applied at all. It defaults to `true`
-and requires a game restart when changed. When disabled, CMS21 Gameplay+ leaves the game's
-repair-group values unchanged.
+`modifyRepairGroups` controls only the repair-group overrides from `Repairability.cfg`. It defaults
+to `true` and requires a game restart when changed. When disabled, CMS21 Gameplay+ leaves the
+game's repair-group values unchanged; repair-station routing still follows an enabled
+`Repairability.cfg`.
 
-When `modifyRepairGroups` is enabled and the repairability file itself is enabled,
-`Repairability.cfg` can:
+When the repairability file itself is enabled, `Repairability.cfg` can assign parts to an
+implemented repair station through its `RepairStation...` groups. When `modifyRepairGroups` is
+also enabled, it can additionally:
 
 - assign exact reserved repair groups;
 - mark listed parts as non-repairable;
@@ -73,6 +75,13 @@ entries have higher priority and are therefore not changed by a functional-group
 The file is applied after game part data becomes available. Because it updates the effective game
 repair groups, other systems that read those groups can observe the resulting repairability
 without requiring a direct dependency on CMS21 Gameplay+.
+
+`RepairStationLathe` routes listed parts to the brake lathe. `RepairStationWelder` routes listed
+parts to the welder repair window when the welder is parked at its garage position. When the
+welder is available beside a car, its native `Use` action is left unchanged. Parts not listed in
+an implemented repair-station group use the normal repair table by default. Station assignment
+does not make a non-repairable part repairable; repairability and required skills are still
+evaluated separately.
 
 #### Repair skills
 
@@ -189,18 +198,15 @@ duplicated.
 | **Bypass auction minigame** | `bypassAuctionMinigame` | `false` | Automatically performs bidding until the auction finishes. |
 | **Bypass carburetor tuning minigame** | `bypassCarburetorTuningMinigame` | `false` | Completes carburetor tuning after the first tuning adjustment. |
 | **Bypass ECU tuning minigame** | `bypassEcuTuningMinigame` | `false` | Completes ECU tuning after the first tuning adjustment. |
-| **Enable part repairability modifiers** | `modifyRepairGroups` | `true` | Applies `Repairability.cfg` to the game part data. Disabling it leaves the game repair groups unchanged and skips the custom repairability rules. |
-| **Specialized repair skills** | `specializedRepairSkills` | `true` | Replaces the native walking-speed skill slots with six independent repair specializations: Welder, Turner, Electrician, Composite Specialist, Glazier and Tailor. |
+| **Enable part repairability modifiers** | `modifyRepairGroups` | `true` | Applies the repair-group overrides from `Repairability.cfg`. Disabling it leaves the game repair groups unchanged; repair-station routing still follows the enabled file. |
+| **Modified Sharp Eye skill** | `modifiedSharpEyeSkill` | `true` | Enables the Gameplay+ Sharp Eye replacement, custom inspection progression and part specifications. Disabling it keeps the native Sharp Eye behavior. |
+| **Repair specializations** | `specializedRepairSkills` | `true` | Replaces the native walking-speed skill slots with six independent repair specializations and applies their part requirements from `Repairability.cfg`. |
 | **Walking speed level** | `walkingSpeedLevel` | `Level6` | Used only while `specializedRepairSkills` is enabled. `Level0` keeps the saved native walking-speed progression; `Level1..Level6` use the selected fixed level. Changes apply on the next gameplay-location load without restarting the game. |
-| **Repair brake drums on the brake lathe** | `allowBrakeLatheFixDrumBrake` | `true` | Adds supported brake drums to the brake-lathe selection and allows them to be repaired there. When CMS21 UI+ is installed, the optional integration also exposes the same effective repairable status to its filters and wrench badges. Disabling this switch removes the additional brake-lathe eligibility. |
-| **Repair gears on the brake lathe** | `allowBrakeLatheFixGears` | `true` | Adds supported cam gears, timing sprockets, timing gears and drivetrain gears to the brake-lathe selection and allows them to be repaired there. Chain guides, tensioners and chains are not included. |
-| **Repair flywheels and pressure plates on the brake lathe** | `allowBrakeLatheFixFlywheel` | `true` | Adds supported flywheels and clutch pressure plates to the brake-lathe selection and allows them to be repaired there. |
-| **Repair pulleys on the brake lathe** | `allowBrakeLatheFixPulleys` | `true` | Adds supported water-pump, fan and crankshaft pulleys to the brake-lathe selection and allows them to be repaired there. |
 | **Brake lathe processing duration** | `brakeLatheProcessingDuration` | `Medium` | Selects the processing duration: Off (immediate repair), Fast (4×1 s), Medium (4×2 s), Slow (4×3 s), or Default (native 4×5 s). |
 
 For animated brake-lathe modes, the loop sound starts fading during the final second. Extra gear, pulley and flywheel models are aligned to the spindle axis and scaled for brake-lathe display, with cutter travel and the processing ring matched to their diameter. The processing ring is hidden when the repair cycle finishes. `Off` completes the repair immediately without running the processing animation or loop sound.
 
-Brake-lathe availability always follows each part's effective `RepairGroup`. With `modifyRepairGroups = false`, the original game repair groups are used; with it enabled, availability is evaluated after the configured repairability rules are applied. If no supported part in a brake-lathe category has a non-zero effective `RepairGroup`, the corresponding `allowBrakeLatheFix...` switch is automatically reset to `false` and saved. If only some supported parts are repairable, the switch remains enabled and the station lists only those repairable parts. With CMS21 UI+ installed, dependency warnings follow the pending `modifyRepairGroups` value immediately: the UI compares both the original game repairability and the current `Repairability.cfg` rules without applying either mode live. Enabled partial categories warn that the switch does not affect non-repairable parts; unavailable categories show the appropriate disabled-modification or configured-repairability warning.
+The brake-lathe part list is driven by `RepairStationLathe` in `Repairability.cfg`. Native lathe parts are retained only when assigned to that station; configured additional parts are added when their effective repair group allows repair. The hard-coded category switches previously used for drums, gears, flywheels and pulleys are no longer used.
 
 ### Interface and state
 
@@ -260,7 +266,7 @@ CMS21 Gameplay+ retains the following feature concepts from QoLmod by **Meitzi**
   `bypassWheelAlignmentMinigame`, `bypassHeadlampAlignmentMinigame`,
   `bypassAuctionMinigame`, `bypassCarburetorTuningMinigame`,
   `bypassEcuTuningMinigame`;
-- brake-drum repair on the brake lathe: `allowBrakeLatheFixDrumBrake`;
+- brake-drum repair on the brake lathe;
 - maximum junkyard vehicle generation and expanded auction pools:
   `junkyardVehicleMaximumCars`, `expandedAuctionCarPool`;
 - garage-door state persistence: `rememberGarageDoorState`;

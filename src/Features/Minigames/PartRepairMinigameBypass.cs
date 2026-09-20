@@ -21,7 +21,7 @@ namespace Cms21GameplayPlus
         [HarmonyPostfix]
         public static void StartMiniGamePostfix(RepairPartWindow __instance)
         {
-            if (!MinigameBypassFeature.IsPartRepairEnabled)
+            if (!MinigameBypassFeature.IsCurrentRepairEnabled)
                 return;
 
             __instance.ProcessGameResult(BarType.Success);

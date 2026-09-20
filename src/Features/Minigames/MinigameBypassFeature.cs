@@ -3,11 +3,32 @@ namespace Cms21GameplayPlus
     /// <summary>Activation gates for individual minigame bypass submodules.</summary>
     public static class MinigameBypassFeature
     {
+        private static bool bodyRepairActive;
+
         public static bool IsPartRepairEnabled {
             get {
                 return Main.SettingsEntry != null &&
                     Main.SettingsEntry.Value.bypassPartRepairMinigame;
             }
+        }
+
+        public static bool IsBodyRepairEnabled {
+            get {
+                return Main.SettingsEntry != null &&
+                    Main.SettingsEntry.Value.bypassBodyRepairMinigame;
+            }
+        }
+
+        internal static bool IsCurrentRepairEnabled {
+            get {
+                return bodyRepairActive ? IsBodyRepairEnabled :
+                    IsPartRepairEnabled;
+            }
+        }
+
+        internal static void RememberRepairAction(string action)
+        {
+            bodyRepairActive = action == "#repairTableBody";
         }
 
         public static bool IsWheelBalanceEnabled {
