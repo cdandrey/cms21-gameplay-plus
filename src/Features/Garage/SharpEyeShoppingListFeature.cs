@@ -28,7 +28,7 @@ namespace Cms21GameplayPlus
         private const float PerfectConditionThreshold = 0.9999f;
         private const float CustomExamineBaseHoldSeconds = 1.00f;
         private const float CustomExamineMinimumHoldSeconds = 0.05f;
-        private const float CustomResetHoldSeconds = 0.55f;
+        private const float CustomShoppingListHoldSeconds = 0.55f;
         private const float CursorVisualCompletionScale = 1.05f;
         private const int MaximumInspectionSkillLevel = 6;
 
@@ -45,6 +45,17 @@ namespace Cms21GameplayPlus
             Part,
             Tire,
             Rim
+        }
+
+        private enum InspectionSystemGroup
+        {
+            None,
+            RadiatorAndAirFilter,
+            ReservoirsAndFuelTank,
+            Electrical,
+            Exhaust,
+            FrontChassis,
+            RearChassis
         }
 
         private sealed class PurchaseKey : IEquatable<PurchaseKey>
@@ -128,6 +139,7 @@ namespace Cms21GameplayPlus
         {
             public Collider Collider;
             public InteractiveObject Target;
+            public BodyPartSlot Slot;
         }
 
         private sealed class WheelSpec
@@ -181,23 +193,30 @@ namespace Cms21GameplayPlus
         private static int activeProfileId = int.MinValue;
         private static int shoppingListGeneration;
         private static bool shoppingListWorkerRunning;
-        private static bool suppressShopListObserver;
         private static bool processingCustomPartExamine;
         private static int customExaminedPartInstanceId = -1;
         private static bool examineModeSessionActive;
         private static InteractiveObject capturedExamineSystem;
         private static InteractiveObject bodyHighlightTarget;
+        private static BodyPartSlot bodyHighlightSlot;
         private static readonly List<InteractiveObject> activeBodyHighlightTargets =
             new List<InteractiveObject>();
         private static int bodyHighlightLoaderId = -1;
         private static bool bodyHighlightCompleted;
         private static bool bodyHighlightBaseActive;
+        private static bool nativeBodyConditionInspectorShown;
+        private static GameObject nativeBodyConditionInspectorRoot;
+        private static UnityEngine.UI.Image nativeBodyConditionInspectorImage;
+        private static UnityEngine.UI.Text nativeBodyConditionInspectorPercent;
+        private static readonly Dictionary<string, Sprite> BodyThumbnailCache =
+            new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
+        private static UnityEngine.UI.Image nativeBodyConditionInspectorBar;
         private static InteractiveObject emptySystemHighlightTarget;
         private static bool emptySystemHighlightCompleted;
-        private static float inspectionSystemResetHoldProgress;
-        private static float inspectionVehicleResetHoldProgress;
-        private static bool inspectionSystemResetTriggered;
-        private static bool inspectionVehicleResetTriggered;
+        private static float inspectionProblematicAddHoldProgress;
+        private static float inspectionAllAddHoldProgress;
+        private static bool inspectionProblematicAddTriggered;
+        private static bool inspectionAllAddTriggered;
         private static CarLoader inspectionResetLoader;
         private static object inspectionResetHintSource;
         private static bool inspectionResetHintSourceSearchAttempted;
@@ -257,7 +276,7 @@ namespace Cms21GameplayPlus
             internal bool IsUnmounted;
             internal bool MountMode;
             internal bool ReplacedShader;
-            internal int Layer;
+            internal Dictionary<int, int> Layers;
         }
 
         private struct InspectionPartOrderEntry<T>
@@ -293,16 +312,20 @@ namespace Cms21GameplayPlus
             inspectionVehicleResetHint;
         private static NativeUiFactory.FooterHintHandle
             inspectionShowSystemsHint;
+        private static NativeUiFactory.FooterHintHandle
+            inspectionFreeViewHint;
         private static bool inspectionExamineHintVisible;
         private static bool inspectionSystemResetHintVisible;
         private static bool inspectionVehicleResetHintVisible;
         private static bool inspectionShowSystemsHintVisible;
+        private static bool inspectionFreeViewHintVisible;
         private static string inspectionExamineHintLabel;
         private static string inspectionSystemResetHintLabel;
         private static string inspectionVehicleResetHintLabel;
         private static string inspectionShowSystemsHintLabel;
-        private static float inspectionSystemResetHintProgress;
-        private static float inspectionVehicleResetHintProgress;
+        private static string inspectionFreeViewHintLabel;
+        private static float inspectionProblematicAddHintProgress;
+        private static float inspectionAllAddHintProgress;
         private static int cachedInspectionSkillLevel = -1;
         private static string cachedInspectionSkillId;
         private static readonly List<Collider>
@@ -325,7 +348,7 @@ namespace Cms21GameplayPlus
         private static bool inspectionVehicleHasProgress;
         private static int inspectionVehicleExaminedCount;
         private static int inspectionVehicleTotalCount;
-        private static InteractiveObject indicatorSystem;
+        private static UnityEngine.Object indicatorSystem;
         private static string indicatorText;
         private static bool indicatorDirty = true;
         private static bool localizeMethodResolved;
@@ -367,6 +390,7 @@ namespace Cms21GameplayPlus
             inspectionUnavailableSkillResolvedColor =
                 inspectionUnavailableSkillColor;
             bodySelectionCamera = null;
+            DestroyNativeBodyConditionInspector();
             InspectionVisualSystem.Exit();
             ResetInspectionResetInput(true);
             cachedInspectionSkillLevel = -1;
@@ -411,6 +435,8 @@ namespace Cms21GameplayPlus
             inspectionUnavailableSkillResolvedColor =
                 inspectionUnavailableSkillColor;
             bodySelectionCamera = null;
+            DestroyNativeBodyConditionInspector();
+            ClearBodyThumbnailCache();
             InspectionVisualSystem.Exit();
             ResetInspectionResetInput(true);
             cachedInspectionSkillLevel = -1;
@@ -790,9 +816,9 @@ namespace Cms21GameplayPlus
             return Math.Max(CustomExamineMinimumHoldSeconds, seconds);
         }
 
-        private static float GetSharpEyeResetHoldSeconds()
+        private static float GetSharpEyeShoppingListHoldSeconds()
         {
-            return CustomResetHoldSeconds;
+            return CustomShoppingListHoldSeconds;
         }
 
         internal static MethodBase FindAddToShopListMethod()
@@ -802,19 +828,36 @@ namespace Cms21GameplayPlus
                     typeof(string), typeof(ShopListItemDataEx) });
         }
 
-        private static bool ProcessOneCustomSystemStep(InteractiveObject source)
+        private static bool ProcessOneCustomSystemStep(
+            InteractiveObject source, bool includeMissingParts = true)
         {
-            PartScript fallbackPart;
-            if (TryExamineOnePresentPart(source, out fallbackPart)) {
+            PartScript examinedPart;
+            if (TryExamineOnePresentPart(source, out examinedPart)) {
+                if (!includeMissingParts)
+                    RestoreFreeViewPartVisual(examinedPart);
                 return true;
             }
+            if (!includeMissingParts)
+                return false;
 
             string missingId;
             int missingSlot;
-            if (TryExamineOneMissingPart(source, out missingId, out missingSlot)) {
+            if (TryExamineOneMissingPart(source, out missingId, out missingSlot))
                 return true;
-            }
             return false;
+        }
+
+        private static void RestoreFreeViewPartVisual(PartScript part)
+        {
+            if (!IsValidUnityObject(part))
+                return;
+            try {
+                part.SetMouseOver(false);
+                part.ReplaceShader(false);
+                part.UpdateShaderParams(false);
+                part.Alpha1();
+            } catch {
+            }
         }
 
         internal static bool ShouldAllowPartExamine(PartScript part,
@@ -857,8 +900,7 @@ namespace Cms21GameplayPlus
         {
             if (!IsModifiedSharpEyeEnabled)
                 return;
-            if (!IsInspectionSceneActive() || suppressShopListObserver ||
-                string.IsNullOrEmpty(id))
+            if (!IsInspectionSceneActive() || string.IsNullOrEmpty(id))
                 return;
 
             PurchaseKey key = CreateObservedKey(id, suffix);
@@ -1361,8 +1403,16 @@ namespace Cms21GameplayPlus
             state.IsUnmounted = part.IsUnmounted;
             state.MountMode = part.mountMode;
             state.ReplacedShader = part.replacedShader;
-            state.Layer = part.gameObject != null ?
-                part.gameObject.layer : InspectionPreviewPartLayer;
+            state.Layers = new Dictionary<int, int>();
+            foreach (Transform transform in
+                part.GetComponentsInChildren<Transform>(true)) {
+                if (!IsValidUnityObject(transform) ||
+                    !IsValidUnityObject(transform.gameObject))
+                    continue;
+                int gameObjectId;
+                if (TryGetInstanceId(transform.gameObject, out gameObjectId))
+                    state.Layers[gameObjectId] = transform.gameObject.layer;
+            }
             inspectionSystemsOverlaySolidOriginalStates[partId] = state;
             inspectionSystemsOverlaySolidTargets.Add(part);
         }
@@ -1668,7 +1718,21 @@ namespace Cms21GameplayPlus
                     part.IsUnmounted = state.IsUnmounted;
                     part.mountMode = state.MountMode;
                     RestoreInspectionSystemsOverlaySolidColors(part);
-                    part.SetLayerRecursively(state.Layer);
+                    if (state.Layers != null) {
+                        foreach (Transform transform in
+                            part.GetComponentsInChildren<Transform>(true)) {
+                            if (!IsValidUnityObject(transform) ||
+                                !IsValidUnityObject(transform.gameObject))
+                                continue;
+                            int gameObjectId;
+                            int layer;
+                            if (TryGetInstanceId(transform.gameObject,
+                                    out gameObjectId) &&
+                                state.Layers.TryGetValue(gameObjectId,
+                                    out layer))
+                                transform.gameObject.layer = layer;
+                        }
+                    }
                     part.ReplaceShader(state.ReplacedShader);
                     if (state.IsUnmounted) {
                         part.SetColor(state.Color);
@@ -1892,6 +1956,45 @@ namespace Cms21GameplayPlus
             return cached;
         }
 
+        private static InteractiveObject FindInspectionSystemForPart(
+            CarLoader loader, PartScript part)
+        {
+            if (!IsValidUnityObject(loader) || !IsValidUnityObject(part))
+                return null;
+            int partId;
+            if (!TryGetInstanceId(part, out partId))
+                return null;
+
+            try {
+                InteractiveObject owner =
+                    part.GetComponentInParent<InteractiveObject>();
+                CarLoader ownerLoader = GetCarLoader(owner);
+                int loaderId;
+                int ownerLoaderId;
+                if (IsValidUnityObject(owner) &&
+                    TryGetInstanceId(loader, out loaderId) &&
+                    TryGetInstanceId(ownerLoader, out ownerLoaderId) &&
+                    loaderId == ownerLoaderId &&
+                    !IsBodyAggregateObject(loader, owner))
+                    return owner;
+            } catch {
+            }
+
+            List<InteractiveObject> systems = GetInspectionSystems(loader);
+            for (int systemIndex = 0; systemIndex < systems.Count;
+                systemIndex++) {
+                InteractiveObject system = systems[systemIndex];
+                List<PartScript> parts = GetSystemParts(system);
+                for (int partIndex = 0; partIndex < parts.Count; partIndex++) {
+                    int candidateId;
+                    if (TryGetInstanceId(parts[partIndex], out candidateId) &&
+                        candidateId == partId)
+                        return system;
+                }
+            }
+            return null;
+        }
+
         private static int CompareInspectionSystems(InteractiveObject left,
             InteractiveObject right)
         {
@@ -1916,31 +2019,94 @@ namespace Cms21GameplayPlus
         {
             if (system == null)
                 return 999;
+            InspectionSystemGroup group = GetInspectionSystemGroup(system);
+            if (group == InspectionSystemGroup.ReservoirsAndFuelTank)
+                return 10;
+            if (group == InspectionSystemGroup.Electrical)
+                return 40;
+            if (group == InspectionSystemGroup.RadiatorAndAirFilter)
+                return 110;
+            if (group == InspectionSystemGroup.Exhaust)
+                return 210;
+            if (group == InspectionSystemGroup.FrontChassis)
+                return 230;
+            if (group == InspectionSystemGroup.RearChassis)
+                return 250;
+
             string id = NormalizeSystemName(SafeIoId(system));
             string name = NormalizeSystemName(system.name);
-            if (id.StartsWith("WasherReservoir", StringComparison.OrdinalIgnoreCase)) return 10;
-            if (id.StartsWith("CoolantReservoir", StringComparison.OrdinalIgnoreCase)) return 20;
-            if (id.StartsWith("PowerSteeringReservoir", StringComparison.OrdinalIgnoreCase)) return 30;
-            if (id.StartsWith("Battery", StringComparison.OrdinalIgnoreCase)) return 40;
-            if (id.StartsWith("FuseBox", StringComparison.OrdinalIgnoreCase)) return 50;
-            if (id.StartsWith("ECU", StringComparison.OrdinalIgnoreCase)) return 60;
-            if (id.StartsWith("AirIntake", StringComparison.OrdinalIgnoreCase)) return 110;
-            if (id.StartsWith("Cooling", StringComparison.OrdinalIgnoreCase) ||
-                id.StartsWith("Radiator", StringComparison.OrdinalIgnoreCase)) return 120;
-            if (id.StartsWith("BrakePump", StringComparison.OrdinalIgnoreCase)) return 130;
-            if (id.StartsWith("ABS", StringComparison.OrdinalIgnoreCase)) return 140;
-            if (id.StartsWith("FuelTank", StringComparison.OrdinalIgnoreCase)) return 150;
-            if (id.StartsWith("Downpipe", StringComparison.OrdinalIgnoreCase)) return 210;
-            if (id.StartsWith("Exhaust", StringComparison.OrdinalIgnoreCase)) return 220;
-            if (id.StartsWith("Driveshaft", StringComparison.OrdinalIgnoreCase)) return 230;
-            if (id.StartsWith("FrontCenter", StringComparison.OrdinalIgnoreCase)) return 240;
-            if (id.StartsWith("RearCenter", StringComparison.OrdinalIgnoreCase)) return 250;
             if (name.StartsWith("FLSusp", StringComparison.OrdinalIgnoreCase)) return 320;
             if (name.StartsWith("FRSusp", StringComparison.OrdinalIgnoreCase)) return 330;
             if (name.StartsWith("RLSusp", StringComparison.OrdinalIgnoreCase)) return 350;
             if (name.StartsWith("RRSusp", StringComparison.OrdinalIgnoreCase)) return 360;
             if (id.StartsWith("engine_", StringComparison.OrdinalIgnoreCase)) return 410;
             return 900;
+        }
+
+        private static InspectionSystemGroup GetInspectionSystemGroup(
+            InteractiveObject system)
+        {
+            if (system == null)
+                return InspectionSystemGroup.None;
+
+            string id = NormalizeSystemName(SafeIoId(system));
+            string name = NormalizeSystemName(system.name);
+            if (id.StartsWith("Cooling", StringComparison.OrdinalIgnoreCase) ||
+                id.StartsWith("Radiator", StringComparison.OrdinalIgnoreCase) ||
+                id.StartsWith("AirIntake", StringComparison.OrdinalIgnoreCase))
+                return InspectionSystemGroup.RadiatorAndAirFilter;
+            if (id.StartsWith("WasherReservoir",
+                    StringComparison.OrdinalIgnoreCase) ||
+                id.StartsWith("CoolantReservoir",
+                    StringComparison.OrdinalIgnoreCase) ||
+                id.StartsWith("PowerSteeringReservoir",
+                    StringComparison.OrdinalIgnoreCase) ||
+                id.StartsWith("FuelTank", StringComparison.OrdinalIgnoreCase))
+                return InspectionSystemGroup.ReservoirsAndFuelTank;
+            if (id.StartsWith("Battery", StringComparison.OrdinalIgnoreCase) ||
+                id.StartsWith("FuseBox", StringComparison.OrdinalIgnoreCase) ||
+                id.StartsWith("ECU", StringComparison.OrdinalIgnoreCase) ||
+                id.StartsWith("ABS", StringComparison.OrdinalIgnoreCase) ||
+                id.StartsWith("BrakePump", StringComparison.OrdinalIgnoreCase))
+                return InspectionSystemGroup.Electrical;
+            if (id.StartsWith("Downpipe", StringComparison.OrdinalIgnoreCase) ||
+                id.StartsWith("Exhaust", StringComparison.OrdinalIgnoreCase))
+                return InspectionSystemGroup.Exhaust;
+            if (id.StartsWith("FrontCenter", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("FCSusp", StringComparison.OrdinalIgnoreCase))
+                return InspectionSystemGroup.FrontChassis;
+            if (id.StartsWith("Driveshaft", StringComparison.OrdinalIgnoreCase) ||
+                id.StartsWith("RearCenter", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("RCSusp", StringComparison.OrdinalIgnoreCase))
+                return InspectionSystemGroup.RearChassis;
+            return InspectionSystemGroup.None;
+        }
+
+        private static string GetInspectionSystemGroupName(
+            InspectionSystemGroup group)
+        {
+            switch (group) {
+                case InspectionSystemGroup.RadiatorAndAirFilter:
+                    return ModLocalization.Get(
+                        "LOC_SharpEyeGroupRadiatorAndAirFilter");
+                case InspectionSystemGroup.ReservoirsAndFuelTank:
+                    return ModLocalization.Get(
+                        "LOC_SharpEyeGroupReservoirsAndFuelTank");
+                case InspectionSystemGroup.Electrical:
+                    return ModLocalization.Get(
+                        "LOC_SharpEyeGroupElectrical");
+                case InspectionSystemGroup.Exhaust:
+                    return ModLocalization.Get(
+                        "LOC_SharpEyeGroupExhaust");
+                case InspectionSystemGroup.FrontChassis:
+                    return ModLocalization.Get(
+                        "LOC_SharpEyeSuspensionFrontCenter");
+                case InspectionSystemGroup.RearChassis:
+                    return ModLocalization.Get(
+                        "LOC_SharpEyeSuspensionRearCenter");
+                default:
+                    return null;
+            }
         }
 
         private static bool TryGetInstanceId(UnityEngine.Object value,
@@ -2038,13 +2204,6 @@ namespace Cms21GameplayPlus
         {
             if (string.IsNullOrEmpty(displayName))
                 return;
-            bool unchanged =
-                string.Equals(mouseOverDescriptionText, displayName,
-                    StringComparison.Ordinal) &&
-                mouseOverDescriptionWarning == warning;
-            if (unchanged && (!warning ||
-                    inspectionUnavailableSkillColorResolved))
-                return;
             try {
                 UIManager ui = UIManager.Get();
                 UnityEngine.UI.Text text = ui != null ?
@@ -2096,11 +2255,12 @@ namespace Cms21GameplayPlus
 
             if (bodyHighlightLoaderId != loaderId)
                 ClearBodyHighlight();
-            List<InteractiveObject> targets = GetBodyHighlightTargets(loader);
             activeBodyHighlightTargets.Clear();
+
+            List<InteractiveObject> targets = GetBodyHighlightTargets(loader);
             for (int index = 0; index < targets.Count; index++) {
                 InteractiveObject target = targets[index];
-                if (target == null)
+                if (!IsValidUnityObject(target))
                     continue;
                 try {
                     target.SetMouseOver(true, Color.white);
@@ -2112,6 +2272,7 @@ namespace Cms21GameplayPlus
             bodyHighlightBaseActive = activeBodyHighlightTargets.Count > 0;
             bodyHighlightCompleted = false;
             bodyHighlightTarget = null;
+            bodyHighlightSlot = null;
         }
 
         private static void RestoreBodyBaseHighlight()
@@ -2121,15 +2282,17 @@ namespace Cms21GameplayPlus
                 ClearBodyHighlight();
                 return;
             }
-            if (bodyHighlightBaseActive && bodyHighlightTarget == null)
+            if (bodyHighlightBaseActive && bodyHighlightSlot == null &&
+                bodyHighlightTarget == null)
                 return;
             ShowBodyBaseHighlight(inspectionSystemsOverlayLoader);
         }
 
         private static void ShowBodyHover(CarLoader loader,
-            InteractiveObject bodyObject, bool bodyComplete)
+            InteractiveObject bodyObject, BodyPartSlot bodySlot,
+            bool bodyComplete)
         {
-            if (loader == null || bodyObject == null)
+            if (loader == null || (bodyObject == null && bodySlot == null))
                 return;
 
             int loaderId;
@@ -2138,6 +2301,9 @@ namespace Cms21GameplayPlus
             if (bodyHighlightLoaderId != loaderId ||
                 activeBodyHighlightTargets.Count == 0)
                 ShowBodyBaseHighlight(loader);
+
+            if (!IsValidUnityObject(bodyObject) && bodySlot != null)
+                bodyObject = ResolveBodyInteractiveObject(loader, bodySlot);
 
             int bodyObjectId;
             int currentBodyId;
@@ -2148,17 +2314,18 @@ namespace Cms21GameplayPlus
                 bodyHighlightCompleted != bodyComplete ||
                 bodyHighlightBaseActive;
             bodyHighlightTarget = bodyObject;
+            bodyHighlightSlot = bodySlot;
             if (!highlightChanged)
                 return;
 
+            Color color = bodyComplete ? Color.green : Color.yellow;
             for (int index = 0; index < activeBodyHighlightTargets.Count;
                 index++) {
                 InteractiveObject target = activeBodyHighlightTargets[index];
                 if (target == null)
                     continue;
                 try {
-                    target.SetMouseOver(true, bodyComplete ? Color.green :
-                        Color.yellow);
+                    target.SetMouseOver(true, color);
                 } catch {
                 }
             }
@@ -2169,7 +2336,8 @@ namespace Cms21GameplayPlus
 
         private static void ClearBodyHighlight()
         {
-            if (bodyHighlightTarget == null && bodyHighlightLoaderId < 0 &&
+            if (bodyHighlightTarget == null && bodyHighlightSlot == null &&
+                bodyHighlightLoaderId < 0 &&
                 activeBodyHighlightTargets.Count == 0 &&
                 !bodyHighlightBaseActive)
                 return;
@@ -2188,6 +2356,7 @@ namespace Cms21GameplayPlus
             bodyHighlightCompleted = false;
             bodyHighlightBaseActive = false;
             bodyHighlightTarget = null;
+            bodyHighlightSlot = null;
         }
 
         private static List<BodyPartSlot> GetBodyParts(CarLoader loader)
@@ -2252,6 +2421,34 @@ namespace Cms21GameplayPlus
             AppendInteriorBodyParts(loader, cached);
             BodyPartsCache[loaderId] = cached;
             return cached;
+        }
+
+        private static BodyPartSlot FindBodyPartSlot(CarLoader loader,
+            PartScript part)
+        {
+            if (!IsValidUnityObject(loader) || !IsValidUnityObject(part))
+                return null;
+
+            int partInstanceId;
+            TryGetInstanceId(part, out partInstanceId);
+            string partId = SafePartId(part);
+            List<BodyPartSlot> slots = GetBodyParts(loader);
+            for (int index = 0; index < slots.Count; index++) {
+                BodyPartSlot slot = slots[index];
+                if (slot == null)
+                    continue;
+                UnityEngine.Object slotObject = slot.Part as UnityEngine.Object;
+                int slotInstanceId;
+                if (partInstanceId != 0 &&
+                    TryGetInstanceId(slotObject, out slotInstanceId) &&
+                    slotInstanceId == partInstanceId)
+                    return slot;
+                if (!string.IsNullOrEmpty(partId) &&
+                    BodyPartSlotMatches(slot,
+                        NormalizeSystemName(partId)))
+                    return slot;
+            }
+            return null;
         }
 
         private static void AppendInteriorBodyParts(CarLoader loader,
@@ -2370,6 +2567,8 @@ namespace Cms21GameplayPlus
                 return cached;
 
             cached = new List<InteractiveObject>();
+            List<InteractiveObject> wholeBodyTargets =
+                new List<InteractiveObject>();
             HashSet<string> names = new HashSet<string>(
                 StringComparer.OrdinalIgnoreCase);
             List<BodyPartSlot> bodyParts = GetBodyParts(loader);
@@ -2396,15 +2595,20 @@ namespace Cms21GameplayPlus
                                 out candidateLoaderId) ||
                             candidateLoaderId != loaderId)
                             continue;
+                        bool wholeBody = IsWholeCarBodyObject(candidate);
                         string id = NormalizeSystemName(SafeIoId(candidate));
-                        if (!IsWholeCarBodyObject(candidate) &&
-                            !names.Contains(id))
+                        if (!wholeBody && !names.Contains(id))
                             continue;
-                        cached.Add(candidate);
+                        if (wholeBody)
+                            wholeBodyTargets.Add(candidate);
+                        else
+                            cached.Add(candidate);
                     }
                 }
             } catch {
             }
+            if (cached.Count == 0)
+                cached.AddRange(wholeBodyTargets);
             BodyHighlightTargetsCache[loaderId] = cached;
             return cached;
         }
@@ -2432,24 +2636,22 @@ namespace Cms21GameplayPlus
                 if (candidate == null)
                     continue;
                 try {
-                    var colliders =
+                    Collider[] colliders =
                         candidate.GetComponentsInChildren<Collider>(true);
-                    if (colliders == null)
-                        continue;
-                    for (int colliderIndex = 0;
-                        colliderIndex < colliders.Length; colliderIndex++) {
+                    for (int colliderIndex = 0; colliderIndex < colliders.Length;
+                        colliderIndex++) {
                         Collider collider = colliders[colliderIndex];
-                        if (collider == null || !collider.enabled)
-                            continue;
                         int colliderId;
-                if (!TryGetInstanceId(collider, out colliderId))
-                    continue;
-                        if (!colliderIds.Add(colliderId))
+                        if (!IsValidUnityObject(collider) ||
+                            !TryGetInstanceId(collider, out colliderId) ||
+                            !colliderIds.Add(colliderId))
                             continue;
                         BodySelectionSurface surface =
                             new BodySelectionSurface();
                         surface.Collider = collider;
                         surface.Target = candidate;
+                        surface.Slot = ResolveBodyPartSlot(loader,
+                            collider.transform);
                         cached.Add(surface);
                     }
                 } catch {
@@ -2461,9 +2663,10 @@ namespace Cms21GameplayPlus
 
         private static bool TryGetBodySelectionHit(Raycast raycast,
             CarLoader loader, Vector3 mousePosition,
-            out InteractiveObject bodyTarget)
+            out InteractiveObject bodyTarget, out BodyPartSlot bodySlot)
         {
             bodyTarget = null;
+            bodySlot = null;
             if (raycast == null || !IsValidUnityObject(loader))
                 return false;
 
@@ -2474,64 +2677,121 @@ namespace Cms21GameplayPlus
                 return false;
             bodySelectionCamera = camera;
 
-            Vector3 origin = camera.transform.position;
-            Vector3 direction = camera.transform.forward;
-            float mechanicalDistance = float.MaxValue;
-            Ray ray;
-            if (inspectionSystemsOverlayActive) {
-                ray = camera.ScreenPointToRay(mousePosition);
-                origin = ray.origin;
-                direction = ray.direction;
-            } else {
-                try {
-                    if (raycast.hit.transform != null) {
-                        Vector3 delta = raycast.hit.point - origin;
-                        if (delta.sqrMagnitude > 0.000001f)
-                            direction = delta.normalized;
-                        mechanicalDistance = raycast.hit.distance;
-                    }
-                } catch {
-                }
-                ray = new Ray(origin, direction);
-            }
-            if (direction.sqrMagnitude <= 0.000001f)
+            Ray ray = camera.ScreenPointToRay(mousePosition);
+            if (ray.direction.sqrMagnitude <= 0.000001f)
                 return false;
 
-            float maxDistance = inspectionSystemsOverlayActive ?
-                InspectionPointerRayDistance :
-                (mechanicalDistance < float.MaxValue ? mechanicalDistance :
-                    25f);
+            float maxDistance = InspectionPointerRayDistance;
             float nearest = float.MaxValue;
-            InteractiveObject nearestTarget = null;
+            BodySelectionSurface nearestSurface = null;
             List<BodySelectionSurface> surfaces =
                 GetBodySelectionSurfaces(loader);
             for (int index = 0; index < surfaces.Count; index++) {
                 BodySelectionSurface surface = surfaces[index];
                 if (surface == null ||
                     !IsValidUnityObject(surface.Collider) ||
-                    !IsValidUnityObject(surface.Target) ||
                     !surface.Collider.enabled)
                     continue;
                 try {
                     RaycastHit bodyHit;
                     if (!surface.Collider.Raycast(ray, out bodyHit,
-                            maxDistance))
-                        continue;
-                    if (bodyHit.distance >= nearest)
+                            maxDistance) || bodyHit.distance >= nearest)
                         continue;
                     nearest = bodyHit.distance;
-                    nearestTarget = surface.Target;
+                    nearestSurface = surface;
+                    bodyTarget = surface.Target;
+                    bodySlot = surface.Slot;
                 } catch {
                 }
             }
-            if (nearestTarget == null)
+            return bodyTarget != null || bodySlot != null;
+        }
+
+        private static BodyPartSlot ResolveBodyPartSlot(CarLoader loader,
+            Transform transform)
+        {
+            if (!IsValidUnityObject(loader) || !IsValidUnityObject(transform))
+                return null;
+            try {
+                PartScript part = transform.GetComponentInParent<PartScript>();
+                BodyPartSlot direct = FindBodyPartSlot(loader, part);
+                if (direct != null)
+                    return direct;
+            } catch {
+            }
+
+            Transform root;
+            try {
+                root = loader.GetRootTransform();
+            } catch {
+                root = loader.transform;
+            }
+            List<BodyPartSlot> slots = GetBodyParts(loader);
+            Transform current = transform;
+            while (IsValidUnityObject(current)) {
+                string name = NormalizeSystemName(current.name);
+                for (int index = 0; index < slots.Count; index++) {
+                    BodyPartSlot slot = slots[index];
+                    if (BodyPartSlotMatches(slot, name))
+                        return slot;
+                }
+                if (current == root)
+                    break;
+                current = current.parent;
+            }
+            return null;
+        }
+
+        private static BodyPartSlot ResolveBodyPartSlot(CarLoader loader,
+            string value)
+        {
+            if (!IsValidUnityObject(loader) || string.IsNullOrEmpty(value))
+                return null;
+            string normalized = NormalizeSystemName(value);
+            List<BodyPartSlot> slots = GetBodyParts(loader);
+            for (int index = 0; index < slots.Count; index++) {
+                if (BodyPartSlotMatches(slots[index], normalized))
+                    return slots[index];
+            }
+            return null;
+        }
+
+        private static bool BodyPartSlotMatches(BodyPartSlot slot,
+            string value)
+        {
+            if (slot == null || string.IsNullOrEmpty(value))
                 return false;
-            if (!inspectionSystemsOverlayActive &&
-                mechanicalDistance < float.MaxValue &&
-                nearest > mechanicalDistance + 0.001f)
-                return false;
-            bodyTarget = nearestTarget;
-            return true;
+            string name = NormalizeSystemName(slot.Name);
+            string id = NormalizeSystemName(slot.Id);
+            return string.Equals(name, value,
+                    StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(id, value, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(id) &&
+                    id.EndsWith("-" + value,
+                        StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(name) &&
+                    value.EndsWith("-" + name,
+                        StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static InteractiveObject ResolveBodyInteractiveObject(
+            CarLoader loader, BodyPartSlot slot)
+        {
+            if (!IsValidUnityObject(loader) || slot == null)
+                return null;
+            List<InteractiveObject> targets = GetBodyHighlightTargets(loader);
+            InteractiveObject fallback = null;
+            for (int index = 0; index < targets.Count; index++) {
+                InteractiveObject target = targets[index];
+                if (!IsValidUnityObject(target))
+                    continue;
+                if (fallback == null)
+                    fallback = target;
+                if (BodyPartSlotMatches(slot,
+                        NormalizeSystemName(SafeIoId(target))))
+                    return target;
+            }
+            return fallback;
         }
 
         private static bool IsBodyAggregateObject(CarLoader loader,
@@ -2586,10 +2846,12 @@ namespace Cms21GameplayPlus
             return state;
         }
 
-        private static bool UpdateBodyHold(CarLoader loader)
+        private static bool UpdateBodyHold(CarLoader loader,
+            bool includeMissingParts = true)
         {
             BodyPassState state = GetBodyPassState(loader);
-            if (GetInspectionSkillLevel() <= 0) {
+            int skillLevel = GetInspectionSkillLevel();
+            if (skillLevel <= 0) {
                 if (state != null)
                     ResetBodyHold(state);
                 return false;
@@ -2599,9 +2861,21 @@ namespace Cms21GameplayPlus
                     ResetBodyHold(state);
                 return false;
             }
-            if (state.ExaminedSlots.Count >= state.Total) {
-                ResetBodyHold(state);
-                return false;
+            if (includeMissingParts) {
+                if (state.ExaminedSlots.Count >= state.Total) {
+                    ResetBodyHold(state);
+                    return false;
+                }
+            } else {
+                int examined;
+                int available;
+                int full;
+                GetBodyPresentProgress(loader, skillLevel, out examined,
+                    out available, out full);
+                if (available <= 0 || examined >= available) {
+                    ResetBodyHold(state);
+                    return false;
+                }
             }
             state.HoldProgress = Mathf.Clamp01(state.HoldProgress +
                 Time.deltaTime / GetSharpEyeHoldSeconds());
@@ -2611,87 +2885,24 @@ namespace Cms21GameplayPlus
 
             state.HoldProgress = 0f;
             SetSharpEyeCursorFill(0f);
-            if (!ProcessOneBodyStep(loader, state))
+            if (!ProcessOneBodyStep(loader, state, includeMissingParts))
                 return false;
             MarkInspectionProgressChanged();
             PlaySwitchModeSound();
             return true;
         }
 
-        private static void ResetVehicleInspection(CarLoader loader)
+        private static void ResetShoppingListHoldState()
         {
-            if (loader == null)
-                return;
-            ResetBodyInspection(loader);
-
-            List<InteractiveObject> systems = GetInspectionSystems(loader);
-            for (int index = 0; index < systems.Count; index++) {
-                InteractiveObject system = systems[index];
-                if (system == null ||
-                    GetRequiredInspectionSkillLevel(system) <= 0)
-                    continue;
-                ResetSystemInspection(system);
-            }
-            MarkInspectionProgressChanged();
-            PlaySwitchModeSound();
-        }
-
-        private static void ResetBodyInspection(CarLoader loader)
-        {
-            if (loader == null)
-                return;
-            List<BodyPartSlot> parts = GetBodyParts(loader);
-            for (int index = 0; index < parts.Count; index++) {
-                BodyPartSlot slot = parts[index];
-                if (slot == null || IsBodyPartUnmounted(slot) ||
-                    slot.Part == null)
-                    continue;
-                PartScript part = slot.Part as PartScript;
-                if (part != null)
-                    ResetPartInspectionState(part);
-                else
-                    SetBodyPartExamined(slot, false);
-            }
-            int loaderId;
-            if (TryGetInstanceId(loader, out loaderId))
-                BodyPassStates.Remove(loaderId);
-            SetSharpEyeCursorFill(0f);
-        }
-
-        private static void ResetSystemInspection(InteractiveObject system)
-        {
-            if (system == null)
-                return;
-            int systemId;
-            if (!TryGetInstanceId(system, out systemId))
-                return;
-
-            List<PartScript> parts = GetSystemParts(system);
-            for (int index = 0; index < parts.Count; index++) {
-                PartScript part = parts[index];
-                if (IsInspectionLogicallyUnmountedPart(part) ||
-                    InspectionVisualSystem.IsDependentVisualPart(system,
-                        SafePartId(part)))
-                    continue;
-                ResetPartInspectionState(part);
-            }
-            SystemPassStates.Remove(systemId);
-            SetSharpEyeCursorFill(0f);
-        }
-
-        private static void ResetPartInspectionState(PartScript part)
-        {
-            if (part == null)
-                return;
-            WriteMember(part, "IsExamined", false);
+            inspectionProblematicAddHoldProgress = 0f;
+            inspectionAllAddHoldProgress = 0f;
+            inspectionProblematicAddTriggered = false;
+            inspectionAllAddTriggered = false;
         }
 
         private static void ResetInspectionResetState()
         {
-            inspectionSystemResetHoldProgress = 0f;
-            inspectionVehicleResetHoldProgress = 0f;
-            inspectionSystemResetTriggered = false;
-            inspectionVehicleResetTriggered = false;
+            ResetShoppingListHoldState();
             inspectionResetLoader = null;
         }
 
@@ -2834,8 +3045,7 @@ namespace Cms21GameplayPlus
         private static void UpdateInspectionVehicleTitleUi(CarLoader loader,
             int skillLevel)
         {
-            if (!inspectionSystemsOverlayActive || skillLevel <= 0 ||
-                loader == null) {
+            if (skillLevel <= 0 || loader == null) {
                 DestroyInspectionVehicleTitle();
                 return;
             }
@@ -3173,15 +3383,21 @@ namespace Cms21GameplayPlus
             }
 
             List<InteractiveObject> systems = GetInspectionSystems(loader);
+            HashSet<InspectionSystemGroup> addedGroups =
+                new HashSet<InspectionSystemGroup>();
             for (int index = 0; index < systems.Count; index++) {
                 InteractiveObject system = systems[index];
                 if (system == null)
                     continue;
+                InspectionSystemGroup group = GetInspectionSystemGroup(system);
+                if (group != InspectionSystemGroup.None &&
+                    !addedGroups.Add(group))
+                    continue;
                 int examined;
                 int available;
                 int full;
-                GetSystemAvailableProgress(system, skillLevel, out examined,
-                    out available, out full);
+                GetInspectionGroupAvailableProgress(system, skillLevel,
+                    out examined, out available, out full);
                 if (available <= 0)
                     continue;
                 entries.Add(CreateInspectionSystemListEntry(
@@ -3290,9 +3506,7 @@ namespace Cms21GameplayPlus
         }
 
         private static void UpdateInspectionResetHints(CarLoader loader,
-            InteractiveObject target, bool bodyTarget,
-            InspectionTargetState targetState, int skillLevel,
-            bool examineHeld)
+            bool showExamineHint, bool examineHeld, bool freeViewActive)
         {
             if (loader == null) {
                 HideInspectionActionHints();
@@ -3309,13 +3523,7 @@ namespace Cms21GameplayPlus
                 inspectionSystemResetHintVisible;
             bool vehicleResetHintWasVisible =
                 inspectionVehicleResetHintVisible;
-
-            bool hasTargetProgress = target != null &&
-                targetState.HasProgress;
-            bool canResetTarget = hasTargetProgress &&
-                (bodyTarget ? skillLevel > 0 : targetState.Available > 0);
             bool hasVehicleProgress = HasVehicleInspectionProgress(loader);
-            bool showExamineHint = target != null && targetState.CanExamine;
 
             CaptureInspectionResetHintSource();
             if (inspectionResetHintSource == null) {
@@ -3327,66 +3535,63 @@ namespace Cms21GameplayPlus
                 string examineLabel = GetInspectionExamineHintLabel();
                 if (!EnsureInspectionExamineHint(examineLabel)) {
                     inspectionExamineHintVisible = false;
-                } else {
-                    if (!inspectionExamineHintVisible ||
-                        !string.Equals(inspectionExamineHintLabel,
-                            examineLabel, StringComparison.Ordinal)) {
-                        UpdateInspectionFooterHint(
-                            inspectionExamineHint, examineLabel, true);
-                        inspectionExamineHintLabel = examineLabel;
-                        inspectionExamineHintVisible = true;
-                    }
+                } else if (!inspectionExamineHintVisible ||
+                    !string.Equals(inspectionExamineHintLabel, examineLabel,
+                        StringComparison.Ordinal)) {
+                    UpdateInspectionFooterHint(inspectionExamineHint,
+                        examineLabel, true);
+                    inspectionExamineHintLabel = examineLabel;
+                    inspectionExamineHintVisible = true;
                 }
             } else {
                 HideInspectionExamineHint();
             }
 
-            if ((canResetTarget || hasVehicleProgress) &&
-                EnsureInspectionResetHints()) {
-                if (canResetTarget) {
-                    string systemLabel = GetInspectionHintLabel(
-                        "LOC_SharpEyeResetSystem");
-                    if (!inspectionSystemResetHintVisible ||
-                        !string.Equals(inspectionSystemResetHintLabel,
-                            systemLabel, StringComparison.Ordinal)) {
-                        UpdateInspectionFooterHint(
-                            inspectionSystemResetHint, systemLabel, true);
-                        inspectionSystemResetHintLabel = systemLabel;
-                        inspectionSystemResetHintVisible = true;
-                    }
-                    SetInspectionResetHintHoldProgress(
-                        inspectionSystemResetHint,
-                        ref inspectionSystemResetHintProgress,
-                        inspectionSystemResetHoldProgress /
-                            GetSharpEyeResetHoldSeconds());
-                } else {
-                    HideInspectionSystemResetHint();
+            if (hasVehicleProgress && EnsureInspectionResetHints()) {
+                string problematicLabel = GetInspectionHintLabel(
+                    "LOC_SharpEyeAddProblematic");
+                if (!inspectionSystemResetHintVisible ||
+                    !string.Equals(inspectionSystemResetHintLabel,
+                        problematicLabel, StringComparison.Ordinal)) {
+                    UpdateInspectionFooterHint(inspectionSystemResetHint,
+                        problematicLabel, true);
+                    inspectionSystemResetHintLabel = problematicLabel;
+                    inspectionSystemResetHintVisible = true;
                 }
+                SetInspectionShoppingListHintHoldProgress(
+                    inspectionSystemResetHint,
+                    ref inspectionProblematicAddHintProgress,
+                    inspectionProblematicAddHoldProgress /
+                        GetSharpEyeShoppingListHoldSeconds());
 
-                if (hasVehicleProgress) {
-                    string vehicleLabel = GetInspectionHintLabel(
-                        "LOC_SharpEyeResetVehicle");
-                    if (!inspectionVehicleResetHintVisible ||
-                        !string.Equals(inspectionVehicleResetHintLabel,
-                            vehicleLabel, StringComparison.Ordinal)) {
-                        UpdateInspectionFooterHint(
-                            inspectionVehicleResetHint, vehicleLabel, true);
-                        inspectionVehicleResetHintLabel = vehicleLabel;
-                        inspectionVehicleResetHintVisible = true;
-                    }
-                    SetInspectionResetHintHoldProgress(
-                        inspectionVehicleResetHint,
-                        ref inspectionVehicleResetHintProgress,
-                        inspectionVehicleResetHoldProgress /
-                            GetSharpEyeResetHoldSeconds());
-                } else {
-                    HideInspectionVehicleResetHint();
+                string allLabel = GetInspectionHintLabel(
+                    "LOC_SharpEyeAddAll");
+                if (!inspectionVehicleResetHintVisible ||
+                    !string.Equals(inspectionVehicleResetHintLabel, allLabel,
+                        StringComparison.Ordinal)) {
+                    UpdateInspectionFooterHint(inspectionVehicleResetHint,
+                        allLabel, true);
+                    inspectionVehicleResetHintLabel = allLabel;
+                    inspectionVehicleResetHintVisible = true;
                 }
+                SetInspectionShoppingListHintHoldProgress(
+                    inspectionVehicleResetHint,
+                    ref inspectionAllAddHintProgress,
+                    inspectionAllAddHoldProgress /
+                        GetSharpEyeShoppingListHoldSeconds());
             } else {
                 HideInspectionResetActionHints();
             }
 
-            ShowInspectionSystemsHint();
+            if (freeViewActive)
+                HideInspectionShowSystemsHint();
+            else
+                ShowInspectionSystemsHint();
+            ShowInspectionFreeViewHint(freeViewActive);
+            if (inspectionExamineHintVisible &&
+                IsValidInspectionHintHandle(inspectionExamineHint) &&
+                inspectionExamineHint.Rect.GetSiblingIndex() != 0)
+                inspectionExamineHint.Rect.SetAsFirstSibling();
             if (examineHintWasVisible != inspectionExamineHintVisible ||
                 systemResetHintWasVisible !=
                     inspectionSystemResetHintVisible ||
@@ -3423,6 +3628,35 @@ namespace Cms21GameplayPlus
                     UpdateInspectionHintHostVisibility();
             }
         }
+        private static void ShowInspectionFreeViewHint(bool freeViewActive)
+        {
+            if (inspectionResetHintSource == null)
+                return;
+            string label = GetInspectionHintLabel(
+                freeViewActive ?
+                    "LOC_SharpEyeInspectionView" :
+                    "LOC_SharpEyeFreeView");
+            if (!IsValidInspectionHintHandle(inspectionFreeViewHint)) {
+                inspectionFreeViewHint = null;
+                inspectionFreeViewHint = CreateInspectionFooterHint(
+                    "CMS21GameplayPlus_SharpEye_FreeView",
+                    new string[] { "V" }, label, false, 0f);
+                PrepareInspectionHintHost(inspectionFreeViewHint);
+            }
+            if (!IsValidInspectionHintHandle(inspectionFreeViewHint))
+                return;
+            bool wasVisible = inspectionFreeViewHintVisible;
+            if (!wasVisible || !string.Equals(inspectionFreeViewHintLabel,
+                    label, StringComparison.Ordinal)) {
+                UpdateInspectionFooterHint(inspectionFreeViewHint, label,
+                    true);
+                inspectionFreeViewHintLabel = label;
+                inspectionFreeViewHintVisible = true;
+                if (!wasVisible)
+                    UpdateInspectionHintHostVisibility();
+            }
+        }
+
         private static string GetInspectionExamineHintLabel()
         {
             return GetInspectionHintLabel("LOC_SharpEyeExamine");
@@ -3461,19 +3695,19 @@ namespace Cms21GameplayPlus
             if (!IsValidInspectionHintHandle(inspectionSystemResetHint)) {
                 inspectionSystemResetHint = null;
                 inspectionSystemResetHint = CreateInspectionFooterHint(
-                    "CMS21GameplayPlus_SharpEye_ResetSystem",
+                    "CMS21GameplayPlus_SharpEye_AddProblematic",
                     new string[] { "LeftAlt" },
-                    GetInspectionHintLabel("LOC_SharpEyeResetSystem"), true,
-                    GetSharpEyeResetHoldSeconds());
+                    GetInspectionHintLabel("LOC_SharpEyeAddProblematic"),
+                    true, GetSharpEyeShoppingListHoldSeconds());
                 PrepareInspectionHintHost(inspectionSystemResetHint);
             }
             if (!IsValidInspectionHintHandle(inspectionVehicleResetHint)) {
                 inspectionVehicleResetHint = null;
                 inspectionVehicleResetHint = CreateInspectionFooterHint(
-                    "CMS21GameplayPlus_SharpEye_ResetVehicle",
+                    "CMS21GameplayPlus_SharpEye_AddAll",
                     new string[] { "Space" },
-                    GetInspectionHintLabel("LOC_SharpEyeResetVehicle"), true,
-                    GetSharpEyeResetHoldSeconds());
+                    GetInspectionHintLabel("LOC_SharpEyeAddAll"), true,
+                    GetSharpEyeShoppingListHoldSeconds());
                 PrepareInspectionHintHost(inspectionVehicleResetHint);
             }
             return IsValidInspectionHintHandle(inspectionSystemResetHint) &&
@@ -3533,7 +3767,8 @@ namespace Cms21GameplayPlus
             bool customVisible = inspectionExamineHintVisible ||
                 inspectionSystemResetHintVisible ||
                 inspectionVehicleResetHintVisible ||
-                inspectionShowSystemsHintVisible;
+                inspectionShowSystemsHintVisible ||
+                inspectionFreeViewHintVisible;
             bool nativeActive = IsNativeExamineUiActive();
             if (!customVisible) {
                 RestoreInspectionHintHost(nativeActive);
@@ -3598,7 +3833,7 @@ namespace Cms21GameplayPlus
             inspectionHintSourceWasActiveSelf = false;
         }
 
-        private static void SetInspectionResetHintHoldProgress(
+        private static void SetInspectionShoppingListHintHoldProgress(
             NativeUiFactory.FooterHintHandle handle, ref float cached,
             float value)
         {
@@ -3623,12 +3858,12 @@ namespace Cms21GameplayPlus
         {
             if (!inspectionSystemResetHintVisible)
                 return;
-            SetInspectionResetHintHoldProgress(inspectionSystemResetHint,
-                ref inspectionSystemResetHintProgress, 0f);
-            UpdateInspectionFooterHint(
+            SetInspectionShoppingListHintHoldProgress(
                 inspectionSystemResetHint,
-                inspectionSystemResetHintLabel ??
-                    GetInspectionHintLabel("LOC_SharpEyeResetSystem"), false);
+                ref inspectionProblematicAddHintProgress, 0f);
+            UpdateInspectionFooterHint(inspectionSystemResetHint,
+                inspectionSystemResetHintLabel ?? GetInspectionHintLabel(
+                    "LOC_SharpEyeAddProblematic"), false);
             inspectionSystemResetHintVisible = false;
         }
 
@@ -3636,12 +3871,12 @@ namespace Cms21GameplayPlus
         {
             if (!inspectionVehicleResetHintVisible)
                 return;
-            SetInspectionResetHintHoldProgress(inspectionVehicleResetHint,
-                ref inspectionVehicleResetHintProgress, 0f);
-            UpdateInspectionFooterHint(
+            SetInspectionShoppingListHintHoldProgress(
                 inspectionVehicleResetHint,
-                inspectionVehicleResetHintLabel ??
-                    GetInspectionHintLabel("LOC_SharpEyeResetVehicle"), false);
+                ref inspectionAllAddHintProgress, 0f);
+            UpdateInspectionFooterHint(inspectionVehicleResetHint,
+                inspectionVehicleResetHintLabel ?? GetInspectionHintLabel(
+                    "LOC_SharpEyeAddAll"), false);
             inspectionVehicleResetHintVisible = false;
         }
 
@@ -3665,6 +3900,17 @@ namespace Cms21GameplayPlus
             UpdateInspectionHintHostVisibility();
         }
 
+        private static void HideInspectionFreeViewHint()
+        {
+            if (!inspectionFreeViewHintVisible)
+                return;
+            UpdateInspectionFooterHint(inspectionFreeViewHint,
+                inspectionFreeViewHintLabel ?? GetInspectionHintLabel(
+                    "LOC_SharpEyeFreeView"), false);
+            inspectionFreeViewHintVisible = false;
+            UpdateInspectionHintHostVisibility();
+        }
+
         private static void HideInspectionActionHints()
         {
             bool changed = inspectionExamineHintVisible ||
@@ -3685,6 +3931,7 @@ namespace Cms21GameplayPlus
             HideInspectionExamineHint();
             HideInspectionResetActionHints();
             HideInspectionShowSystemsHint();
+            HideInspectionFreeViewHint();
             if (!showSystemsHintWasVisible && actionHintsVisible)
                 UpdateInspectionHintHostVisibility();
         }
@@ -3696,10 +3943,12 @@ namespace Cms21GameplayPlus
             NativeUiFactory.DestroyFooterHint(inspectionSystemResetHint);
             NativeUiFactory.DestroyFooterHint(inspectionVehicleResetHint);
             NativeUiFactory.DestroyFooterHint(inspectionShowSystemsHint);
+            NativeUiFactory.DestroyFooterHint(inspectionFreeViewHint);
             inspectionExamineHint = null;
             inspectionSystemResetHint = null;
             inspectionVehicleResetHint = null;
             inspectionShowSystemsHint = null;
+            inspectionFreeViewHint = null;
             inspectionResetHintSource = null;
             inspectionResetHintSourceSearchAttempted = false;
             inspectionHintHost = null;
@@ -3713,12 +3962,14 @@ namespace Cms21GameplayPlus
             inspectionSystemResetHintVisible = false;
             inspectionVehicleResetHintVisible = false;
             inspectionShowSystemsHintVisible = false;
-            inspectionSystemResetHintProgress = 0f;
-            inspectionVehicleResetHintProgress = 0f;
+            inspectionFreeViewHintVisible = false;
+            inspectionProblematicAddHintProgress = 0f;
+            inspectionAllAddHintProgress = 0f;
             inspectionExamineHintLabel = null;
             inspectionSystemResetHintLabel = null;
             inspectionVehicleResetHintLabel = null;
             inspectionShowSystemsHintLabel = null;
+            inspectionFreeViewHintLabel = null;
         }
 
         private static void ResetBodyHold(BodyPassState state)
@@ -3730,7 +3981,7 @@ namespace Cms21GameplayPlus
         }
 
         private static bool ProcessOneBodyStep(CarLoader loader,
-            BodyPassState state)
+            BodyPassState state, bool includeMissingParts = true)
         {
             List<BodyPartSlot> parts = GetBodyParts(loader);
             for (int index = 0; index < parts.Count; index++) {
@@ -3738,9 +3989,12 @@ namespace Cms21GameplayPlus
                 if (slot == null || state.ExaminedSlots.Contains(slot.Index) ||
                     IsBodyPartUnmounted(slot))
                     continue;
-                if (ExaminePresentBodyPart(loader, state, slot))
-                    return true;
+                if (!ExaminePresentBodyPart(state, slot))
+                    continue;
+                return true;
             }
+            if (!includeMissingParts)
+                return false;
 
             for (int index = 0; index < parts.Count; index++) {
                 BodyPartSlot slot = parts[index];
@@ -3748,14 +4002,13 @@ namespace Cms21GameplayPlus
                     !IsBodyPartUnmounted(slot))
                     continue;
                 state.ExaminedSlots.Add(slot.Index);
-                QueueBodyPartShoppingList(loader, slot);
                 ShowMissingPartPopup(slot.Id);
                 return true;
             }
             return false;
         }
 
-        private static bool ExaminePresentBodyPart(CarLoader loader,
+        private static bool ExaminePresentBodyPart(
             BodyPassState state, BodyPartSlot slot)
         {
             if (slot == null || slot.Part == null)
@@ -3769,7 +4022,6 @@ namespace Cms21GameplayPlus
                 if (!IsBodyPartExamined(slot))
                     SetBodyPartExamined(slot, true);
                 state.ExaminedSlots.Add(slot.Index);
-                QueueBodyPartShoppingList(loader, slot);
                 ShowPresentBodyPartPopup(slot);
                 return true;
             } catch {
@@ -3801,20 +4053,6 @@ namespace Cms21GameplayPlus
             InvokeOneArg(slot.Part, "SetExamined", value);
             if (IsBodyPartExamined(slot) != value)
                 WriteMember(slot.Part, "Examined", value);
-        }
-
-        private static void QueueBodyPartShoppingList(CarLoader loader,
-            BodyPartSlot slot)
-        {
-            if (!IsInspectionSceneActive() || loader == null ||
-                slot == null || string.IsNullOrEmpty(slot.Id) ||
-                !IsPurchasablePart(slot.Id))
-                return;
-            if (!IsBodyPartUnmounted(slot) &&
-                GetBodyPartCondition(slot) >= PerfectConditionThreshold)
-                return;
-            QueueSinglePurchaseIfNeeded(loader,
-                new PurchaseKey(slot.Id, PurchaseKind.Part));
         }
 
         private static float GetBodyPartCondition(BodyPartSlot slot)
@@ -3887,11 +4125,351 @@ namespace Cms21GameplayPlus
                 NativeInspectionModeReplacement.ShouldAllowNativeMouseOver();
         }
 
+        internal static void HandleNativeBodyConditionInspector(
+            GameObject gameObject, string id,
+            InteractiveObject interactiveObject)
+        {
+            if (!IsModifiedSharpEyeEnabled) {
+                HideNativeBodyConditionInspector();
+                return;
+            }
+            if (!GlobalState.IsGarageSceneActive) {
+                HideNativeBodyConditionInspector();
+                return;
+            }
+            if (examineModeSessionActive) {
+                HideNativeBodyConditionInspector();
+                return;
+            }
+
+            try {
+                GameMode mode = GameMode.Get();
+                gameMode currentModeValue = mode != null ?
+                    mode.GetCurrentMode() : default(gameMode);
+                bool isBodyAssembly = mode != null &&
+                    currentModeValue == gameMode.GarageAssemble;
+                if (mode == null || (!isBodyAssembly &&
+                    currentModeValue != gameMode.GarageDisassemble)) {
+                    HideNativeBodyConditionInspector();
+                    return;
+                }
+                if (gameObject == null) {
+                    HideNativeBodyConditionInspector();
+                    return;
+                }
+                if (!IsValidUnityObject(interactiveObject)) {
+                    HideNativeBodyConditionInspector();
+                    return;
+                }
+                if (interactiveObject.gameObject != gameObject) {
+                    HideNativeBodyConditionInspector();
+                    return;
+                }
+
+                CarLoader loader = GetCarLoader(interactiveObject);
+                if (!IsValidUnityObject(loader)) {
+                    HideNativeBodyConditionInspector();
+                    return;
+                }
+
+                BodyPartSlot slot = ResolveBodyPartSlot(loader,
+                    gameObject.transform);
+                if (slot == null && isBodyAssembly)
+                    slot = ResolveBodyPartSlot(loader, id);
+                if (slot == null) {
+                    HideNativeBodyConditionInspector();
+                    return;
+                }
+                bool isUnmounted = IsBodyPartUnmounted(slot);
+                if (isUnmounted != isBodyAssembly) {
+                    HideNativeBodyConditionInspector();
+                    return;
+                }
+                string objectName = NormalizeSystemName(gameObject.name);
+                string slotName = NormalizeSystemName(slot.Name);
+                if (!string.Equals(objectName, slotName,
+                        StringComparison.OrdinalIgnoreCase)) {
+                    HideNativeBodyConditionInspector();
+                    return;
+                }
+
+                bool examined = false;
+                if (!isBodyAssembly) {
+                    BodyPassState bodyState = GetBodyPassState(loader);
+                    examined = bodyState != null &&
+                        bodyState.ExaminedSlots.Contains(slot.Index);
+                }
+                if (!EnsureNativeBodyConditionInspector()) {
+                    return;
+                }
+
+                Sprite thumbnail = GetBodyThumbnail(slot);
+                if (IsValidUnityObject(nativeBodyConditionInspectorImage)) {
+                    nativeBodyConditionInspectorImage.sprite = thumbnail;
+                    nativeBodyConditionInspectorImage.overrideSprite =
+                        thumbnail;
+                    nativeBodyConditionInspectorImage.enabled =
+                        (thumbnail != null);
+                }
+                nativeBodyConditionInspectorBar.gameObject.SetActive(
+                    !isBodyAssembly);
+                if (!isBodyAssembly) {
+                    float condition = Mathf.Clamp01(
+                        GetBodyPartCondition(slot));
+                    nativeBodyConditionInspectorPercent.text = examined ?
+                        Mathf.RoundToInt(condition * 100f).ToString(
+                            CultureInfo.InvariantCulture) + "%" :
+                        "?";
+                    nativeBodyConditionInspectorBar.fillAmount = examined ?
+                        condition : 0f;
+                    nativeBodyConditionInspectorBar.color = examined ?
+                        GetConditionPopupColor(condition) :
+                        Colors.UnknownCondition;
+                }
+                nativeBodyConditionInspectorRoot.SetActive(true);
+                UiIntegrationBridge.UpdateExternalIndicators(
+                    nativeBodyConditionInspectorRoot.transform.Find("Inspector"),
+                    slot.Id);
+                nativeBodyConditionInspectorShown = true;
+            } catch {
+                HideNativeBodyConditionInspector();
+            }
+        }
+
+        private static bool EnsureNativeBodyConditionInspector()
+        {
+            if (IsValidUnityObject(nativeBodyConditionInspectorRoot) &&
+                IsValidUnityObject(nativeBodyConditionInspectorPercent) &&
+                IsValidUnityObject(nativeBodyConditionInspectorBar))
+                return true;
+
+            DestroyNativeBodyConditionInspector();
+            UIManager ui = UIManager.Get();
+            object inspector = ui != null ?
+                ReadMember(ui, "PartInspector") : null;
+            Component source = inspector as Component;
+            if (!IsValidUnityObject(source) || source.gameObject == null) {
+                return false;
+            }
+
+            UnityEngine.UI.Text sourcePercent = ReadMember(inspector,
+                "conditionPercentage") as UnityEngine.UI.Text;
+            UnityEngine.UI.Image sourceBar = ReadMember(inspector,
+                "condition") as UnityEngine.UI.Image;
+            if (!IsValidUnityObject(sourcePercent) ||
+                !IsValidUnityObject(sourceBar)) {
+                return false;
+            }
+
+            GameObject clone = null;
+            try {
+                clone = GameObject.Instantiate(source.gameObject);
+                if (!IsValidUnityObject(clone)) {
+                    return false;
+                }
+                clone.name = "CMS21GameplayPlus_BodyConditionInspector";
+                clone.SetActive(false);
+                clone.transform.SetParent(source.transform.parent, false);
+                CopyBodyConditionInspectorLayout(source.gameObject, clone);
+                DisableClonedInspectorBehaviour(source, clone);
+
+                string percentPath = GetRelativeTransformPath(
+                    source.transform, sourcePercent.transform);
+                string barPath = GetRelativeTransformPath(
+                    source.transform, sourceBar.transform);
+                Transform percentTransform = clone.transform.Find(
+                    percentPath);
+                Transform barTransform = clone.transform.Find(barPath);
+                if (!IsValidUnityObject(percentTransform) ||
+                    !IsValidUnityObject(barTransform)) {
+                    UnityEngine.Object.Destroy(clone);
+                    return false;
+                }
+
+                UnityEngine.UI.Text percent =
+                    percentTransform.GetComponent<UnityEngine.UI.Text>();
+                UnityEngine.UI.Image bar =
+                    barTransform.GetComponent<UnityEngine.UI.Image>();
+                if (!IsValidUnityObject(percent) ||
+                    !IsValidUnityObject(bar)) {
+                    UnityEngine.Object.Destroy(clone);
+                    return false;
+                }
+
+                percent.gameObject.SetActive(true);
+                bar.gameObject.SetActive(true);
+                percent.enabled = true;
+                bar.enabled = true;
+                Color percentColor = percent.color;
+                percentColor.a = 1f;
+                percent.color = percentColor;
+
+                string[] hiddenMembers = new string[] {
+                    "brand", "color", "qualityStar1",
+                    "qualityStar2", "qualityStar3", "tuningIcon",
+                    "tuningBG", "tuningPower", "tuningBrakes",
+                    "tuningValue"
+                };
+                for (int index = 0; index < hiddenMembers.Length; index++)
+                    HideClonedInspectorMember(inspector, source.transform,
+                        clone.transform, hiddenMembers[index]);
+
+
+                CanvasGroup canvasGroup = clone.GetComponent<CanvasGroup>();
+                if (IsValidUnityObject(canvasGroup)) {
+                    canvasGroup.alpha = 1f;
+                    canvasGroup.interactable = false;
+                    canvasGroup.blocksRaycasts = false;
+                }
+                clone.SetActive(false);
+                Transform clonedImage = clone.transform.Find(
+                    "Inspector/InventoryItem");
+                nativeBodyConditionInspectorImage =
+                    IsValidUnityObject(clonedImage) ?
+                    clonedImage.GetComponent<UnityEngine.UI.Image>() : null;
+                if (IsValidUnityObject(nativeBodyConditionInspectorImage)) {
+                    nativeBodyConditionInspectorImage.sprite = null;
+                    nativeBodyConditionInspectorImage.overrideSprite = null;
+                    nativeBodyConditionInspectorImage.enabled = false;
+                }
+                nativeBodyConditionInspectorRoot = clone;
+                nativeBodyConditionInspectorPercent = percent;
+                nativeBodyConditionInspectorBar = bar;
+                return true;
+            } catch {
+                if (IsValidUnityObject(clone))
+                    UnityEngine.Object.Destroy(clone);
+                return false;
+            }
+        }
+
+        private static Sprite GetBodyThumbnail(BodyPartSlot slot)
+        {
+            if (slot == null || string.IsNullOrEmpty(slot.Id))
+                return null;
+            Sprite sprite;
+            if (BodyThumbnailCache.TryGetValue(slot.Id, out sprite))
+                return IsValidUnityObject(sprite) ? sprite : null;
+
+            GameInventory inventory = Singleton<GameInventory>.Instance;
+            if (inventory == null)
+                return null;
+
+            try {
+                sprite = inventory.GetThumb(slot.Id, false);
+                if (!IsValidUnityObject(sprite) ||
+                    sprite.name.StartsWith("placeholder",
+                        StringComparison.OrdinalIgnoreCase))
+                    sprite = null;
+                BodyThumbnailCache[slot.Id] = sprite;
+                return sprite;
+            } catch {
+                return null;
+            }
+        }
+
+        private static void ClearBodyThumbnailCache()
+        {
+            BodyThumbnailCache.Clear();
+        }
+
+        private static void CopyBodyConditionInspectorLayout(
+            GameObject source, GameObject clone)
+        {
+            RectTransform sourceRect = source.GetComponent<RectTransform>();
+            RectTransform cloneRect = clone.GetComponent<RectTransform>();
+            if (!IsValidUnityObject(sourceRect) ||
+                !IsValidUnityObject(cloneRect))
+                return;
+            cloneRect.anchorMin = sourceRect.anchorMin;
+            cloneRect.anchorMax = sourceRect.anchorMax;
+            cloneRect.anchoredPosition3D = sourceRect.anchoredPosition3D;
+            cloneRect.sizeDelta = sourceRect.sizeDelta;
+            cloneRect.pivot = sourceRect.pivot;
+            cloneRect.localScale = sourceRect.localScale;
+            cloneRect.localRotation = sourceRect.localRotation;
+            cloneRect.SetAsLastSibling();
+        }
+
+        private static string GetRelativeTransformPath(Transform root,
+            Transform target)
+        {
+            if (!IsValidUnityObject(root) || !IsValidUnityObject(target) ||
+                target == root)
+                return string.Empty;
+
+            List<string> names = new List<string>();
+            Transform current = target;
+            while (IsValidUnityObject(current) && current != root) {
+                names.Add(current.name);
+                current = current.parent;
+            }
+            if (current != root)
+                return string.Empty;
+            names.Reverse();
+            return string.Join("/", names.ToArray());
+        }
+
+        private static void DisableClonedInspectorBehaviour(
+            Component source, GameObject clone)
+        {
+            Behaviour[] behaviours = clone.GetComponents<Behaviour>();
+            for (int index = 0; index < behaviours.Length; index++) {
+                Behaviour behaviour = behaviours[index];
+                if (IsValidUnityObject(behaviour) &&
+                    behaviour.GetType() == source.GetType()) {
+                    behaviour.enabled = false;
+                    return;
+                }
+            }
+        }
+
+        private static void HideClonedInspectorMember(object inspector,
+            Transform sourceRoot, Transform cloneRoot, string memberName)
+        {
+            object member = ReadMember(inspector, memberName);
+            Component component = member as Component;
+            GameObject gameObject = member as GameObject;
+            Transform sourceTransform = IsValidUnityObject(component) ?
+                component.transform :
+                (IsValidUnityObject(gameObject) ? gameObject.transform : null);
+            if (!IsValidUnityObject(sourceTransform))
+                return;
+
+            string path = GetRelativeTransformPath(sourceRoot,
+                sourceTransform);
+            if (string.IsNullOrEmpty(path))
+                return;
+            Transform cloneTransform = cloneRoot.Find(path);
+            if (IsValidUnityObject(cloneTransform))
+                cloneTransform.gameObject.SetActive(false);
+        }
+
+        private static void HideNativeBodyConditionInspector()
+        {
+            if (!nativeBodyConditionInspectorShown)
+                return;
+            nativeBodyConditionInspectorShown = false;
+            if (IsValidUnityObject(nativeBodyConditionInspectorRoot))
+                nativeBodyConditionInspectorRoot.SetActive(false);
+        }
+
+        private static void DestroyNativeBodyConditionInspector()
+        {
+            nativeBodyConditionInspectorShown = false;
+            if (IsValidUnityObject(nativeBodyConditionInspectorRoot))
+                UnityEngine.Object.Destroy(nativeBodyConditionInspectorRoot);
+            nativeBodyConditionInspectorRoot = null;
+            nativeBodyConditionInspectorImage = null;
+            nativeBodyConditionInspectorPercent = null;
+            nativeBodyConditionInspectorBar = null;
+        }
+
         internal static void HandleNativeMouseOverCleared()
         {
-            if (!IsModifiedSharpEyeEnabled)
-                return;
-            NativeInspectionModeReplacement.OnNativeMouseOverCleared();
+            if (IsModifiedSharpEyeEnabled)
+                NativeInspectionModeReplacement.OnNativeMouseOverCleared();
+            HideNativeBodyConditionInspector();
         }
 
         private static bool HideNativeExamineHint()
@@ -4090,13 +4668,14 @@ namespace Cms21GameplayPlus
         }
 
         private static bool UpdateManualCustomHold(InteractiveObject system,
-            SystemPassState state)
+            SystemPassState state, bool includeMissingParts = true)
         {
             if (system == null || state == null)
                 return false;
 
-            bool needsManualDriver = HasPendingCustomStep(system, state);
-            if (!needsManualDriver) {
+            InteractiveObject stepTarget =
+                GetPendingInspectionGroupTarget(system, includeMissingParts);
+            if (!IsValidUnityObject(stepTarget)) {
                 ResetManualCustomHold(state);
                 return false;
             }
@@ -4110,11 +4689,36 @@ namespace Cms21GameplayPlus
 
             state.ManualHoldProgress = 0f;
             SetSharpEyeCursorFill(0f);
-            if (!ProcessOneCustomSystemStep(system))
+            if (!ProcessOneCustomSystemStep(stepTarget,
+                    includeMissingParts))
                 return false;
 
             PlaySwitchModeSound();
             return true;
+        }
+
+        private static InteractiveObject GetPendingInspectionGroupTarget(
+            InteractiveObject system, bool includeMissingParts = true)
+        {
+            InspectionSystemGroup group = GetInspectionSystemGroup(system);
+            if (group == InspectionSystemGroup.None) {
+                SystemPassState state = GetSystemPassState(system);
+                return HasPendingCustomStep(system, state,
+                    includeMissingParts) ? system : null;
+            }
+
+            CarLoader loader = GetCarLoader(system);
+            List<InteractiveObject> systems = GetInspectionSystems(loader);
+            for (int index = 0; index < systems.Count; index++) {
+                InteractiveObject member = systems[index];
+                if (GetInspectionSystemGroup(member) != group)
+                    continue;
+                SystemPassState memberState = GetSystemPassState(member);
+                if (HasPendingCustomStep(member, memberState,
+                        includeMissingParts))
+                    return member;
+            }
+            return null;
         }
 
         private static void ResetManualCustomHold(SystemPassState state)
@@ -4247,7 +4851,7 @@ namespace Cms21GameplayPlus
         }
 
         private static bool HasPendingCustomStep(InteractiveObject system,
-            SystemPassState state)
+            SystemPassState state, bool includeMissingParts = true)
         {
             if (system == null || state == null)
                 return false;
@@ -4267,6 +4871,9 @@ namespace Cms21GameplayPlus
                 if (!state.ExaminedPartInstanceIds.Contains(partInstanceId))
                     return true;
             }
+
+            if (!includeMissingParts)
+                return false;
 
             List<string> specification = GetSystemSpecificationPartIds(system);
             List<int> missing = GetMissingSpecificationSlots(system,
@@ -4309,44 +4916,53 @@ namespace Cms21GameplayPlus
                     state.ExaminedPartInstanceIds.Contains(instanceId))
                     continue;
 
-                bool wasExamined = false;
-                try {
-                    wasExamined = part.IsExamined;
-                } catch {
-                }
-                if (wasExamined && !WriteMember(part, "IsExamined", false)) {
-                    continue;
-                }
-
-                processingCustomPartExamine = true;
-                customExaminedPartInstanceId = -1;
-                try {
-                    part.Examine(true);
-                    if (customExaminedPartInstanceId == instanceId) {
-                        state.ExaminedPartInstanceIds.Add(instanceId);
-                        CarLoader loader = GetCarLoader(system);
-                        if (IsValidUnityObject(loader)) {
-                            QueueSinglePartShoppingList(loader, system, part);
-                        }
-                        ShowPresentPartPopup(part);
-                        examinedPart = part;
-                        MarkInspectionProgressChanged();
-                        return true;
-                    }
-                } catch {
-                    throw;
-                } finally {
-                    processingCustomPartExamine = false;
-                    customExaminedPartInstanceId = -1;
-                    if (wasExamined) {
-                        try {
-                            WriteMember(part, "IsExamined", true);
-                        } catch {
-                        }
-                    }
+                if (ExaminePresentPart(system, state, part)) {
+                    examinedPart = part;
+                    return true;
                 }
             }
             return false;
+        }
+
+        private static bool ExaminePresentPart(InteractiveObject system,
+            SystemPassState state, PartScript part)
+        {
+            if (!IsValidUnityObject(system) || state == null ||
+                !IsValidUnityObject(part) ||
+                IsInspectionLogicallyUnmountedPart(part))
+                return false;
+
+            string id = SafePartId(part);
+            int instanceId;
+            if (string.IsNullOrEmpty(id) || !IsPurchasablePart(id) ||
+                !TryGetInstanceId(part, out instanceId) ||
+                state.ExaminedPartInstanceIds.Contains(instanceId))
+                return false;
+
+            bool wasExamined = false;
+            try {
+                wasExamined = part.IsExamined;
+            } catch {
+            }
+            if (wasExamined && !WriteMember(part, "IsExamined", false))
+                return false;
+
+            processingCustomPartExamine = true;
+            customExaminedPartInstanceId = -1;
+            try {
+                part.Examine(true);
+                if (customExaminedPartInstanceId != instanceId)
+                    return false;
+                state.ExaminedPartInstanceIds.Add(instanceId);
+                ShowPresentPartPopup(part);
+                MarkInspectionProgressChanged();
+                return true;
+            } finally {
+                processingCustomPartExamine = false;
+                customExaminedPartInstanceId = -1;
+                if (wasExamined)
+                    WriteMember(part, "IsExamined", true);
+            }
         }
 
         private static bool TryExamineOneMissingPart(
@@ -4381,15 +4997,6 @@ namespace Cms21GameplayPlus
                 state.ExaminedMissingSlots.Add(candidate);
                 slotIndex = candidate;
                 partId = specification[candidate];
-                PartScript previewPart;
-                bool hasPreview = inspectionSystemsOverlayMissingPartBySlot.
-                    TryGetValue(GetInspectionSystemsOverlayMissingPartKey(
-                        system, candidate), out previewPart) &&
-                    previewPart != null;
-                CarLoader loader = GetCarLoader(system);
-                if (loader != null)
-                    QueueSinglePurchaseIfNeeded(loader,
-                        CreatePurchaseKey(loader, partId, system), system);
                 ShowMissingPartPopup(partId);
                 MarkInspectionProgressChanged();
                 return true;
@@ -4430,19 +5037,6 @@ namespace Cms21GameplayPlus
                 result.Add(index);
             }
             return result;
-        }
-
-        private static void QueueSinglePartShoppingList(CarLoader loader,
-            InteractiveObject system, PartScript part)
-        {
-            if (!IsInspectionSceneActive() || loader == null ||
-                part == null)
-                return;
-            string id = SafePartId(part);
-            if (string.IsNullOrEmpty(id))
-                return;
-            QueueSinglePurchaseIfNeeded(loader,
-                CreatePurchaseKey(loader, id, system), system);
         }
 
         private static PurchaseKey CreatePurchaseKey(CarLoader loader,
@@ -4718,45 +5312,134 @@ namespace Cms21GameplayPlus
             return nearest;
         }
 
-        private static void QueueSinglePurchaseIfNeeded(CarLoader loader,
-            PurchaseKey key, InteractiveObject system = null)
+        private static void QueueExaminedShoppingList(CarLoader loader,
+            bool problematicOnly, bool includeMissingParts)
         {
-            if (!IsInspectionSceneActive() || loader == null ||
-                key == null || string.IsNullOrEmpty(key.Id) ||
-                !IsPurchasablePart(key.Id))
+            if (!IsInspectionSceneActive() || !IsValidUnityObject(loader))
                 return;
 
-            int vehicleCount = Math.Max(1,
-                GetVehicleRequiredCount(loader, key));
-            Dictionary<PurchaseKey, int> uncovered =
+            Dictionary<PurchaseKey, int> targets =
                 new Dictionary<PurchaseKey, int>();
-            uncovered.Add(key, vehicleCount);
-            SubtractPerfectInventoryParts(uncovered);
-            SubtractPerfectWarehouseParts(uncovered);
-            SubtractPerfectSystemParts(uncovered, loader, system);
-            int listLimit;
-            if (!uncovered.TryGetValue(key, out listLimit) || listLimit <= 0)
+            AppendExaminedBodyShoppingListTargets(loader, problematicOnly,
+                includeMissingParts, targets);
+
+            List<InteractiveObject> systems = GetInspectionSystems(loader);
+            for (int index = 0; index < systems.Count; index++)
+                AppendExaminedSystemShoppingListTargets(loader,
+                    systems[index], problematicOnly, includeMissingParts,
+                    targets);
+
+            if (problematicOnly) {
+                SubtractPerfectInventoryParts(targets);
+                SubtractPerfectWarehouseParts(targets);
+            }
+            QueueShoppingListTargets(targets);
+        }
+
+        private static void AppendExaminedBodyShoppingListTargets(
+            CarLoader loader, bool problematicOnly, bool includeMissingParts,
+            Dictionary<PurchaseKey, int> targets)
+        {
+            BodyPassState state = GetBodyPassState(loader);
+            if (state == null || state.ExaminedSlots.Count == 0)
                 return;
 
-            int currentCount = 0;
-            int actualCount;
-            if (TryGetCurrentShopListCount(key, out actualCount))
-                currentCount = Math.Max(currentCount, actualCount);
-            int observedCount;
-            if (ObservedShopList.TryGetValue(key, out observedCount))
-                currentCount = Math.Max(currentCount, observedCount);
-            int pendingCount;
-            PendingShoppingListCounts.TryGetValue(key, out pendingCount);
-            if (currentCount + pendingCount >= listLimit) {
+            List<BodyPartSlot> parts = GetBodyParts(loader);
+            for (int index = 0; index < parts.Count; index++) {
+                BodyPartSlot slot = parts[index];
+                if (slot == null || !state.ExaminedSlots.Contains(slot.Index) ||
+                    string.IsNullOrEmpty(slot.Id) ||
+                    !IsPurchasablePart(slot.Id) ||
+                    (!includeMissingParts && IsBodyPartUnmounted(slot)))
+                    continue;
+                if (problematicOnly && !IsBodyPartUnmounted(slot) &&
+                    GetBodyPartCondition(slot) >= PerfectConditionThreshold)
+                    continue;
+                Increment(targets,
+                    new PurchaseKey(slot.Id, PurchaseKind.Part), 1);
+            }
+        }
+
+        private static void AppendExaminedSystemShoppingListTargets(
+            CarLoader loader, InteractiveObject system, bool problematicOnly,
+            bool includeMissingParts, Dictionary<PurchaseKey, int> targets)
+        {
+            if (!IsValidUnityObject(system))
                 return;
+            SystemPassState state = GetSystemPassState(system);
+            if (state == null || (state.ExaminedPartInstanceIds.Count == 0 &&
+                state.ExaminedMissingSlots.Count == 0))
+                return;
+
+            List<PartScript> parts = GetSystemParts(system);
+            for (int index = 0; index < parts.Count; index++) {
+                PartScript part = parts[index];
+                if (IsInspectionLogicallyUnmountedPart(part))
+                    continue;
+                string id = SafePartId(part);
+                if (string.IsNullOrEmpty(id) || !IsPurchasablePart(id) ||
+                    InspectionVisualSystem.IsDependentVisualPart(system, id))
+                    continue;
+                int partInstanceId;
+                if (!TryGetInstanceId(part, out partInstanceId) ||
+                    !state.ExaminedPartInstanceIds.Contains(partInstanceId))
+                    continue;
+                if (problematicOnly &&
+                    part.Condition >= PerfectConditionThreshold)
+                    continue;
+                PurchaseKey key = CreatePurchaseKey(loader, id, system);
+                if (key != null)
+                    Increment(targets, key, 1);
             }
 
-            if (key.Kind == PurchaseKind.Tire ||
-                key.Kind == PurchaseKind.Rim) {
-            }
+            if (!includeMissingParts)
+                return;
 
-            List<PurchaseKey> additions = new List<PurchaseKey>(1);
-            additions.Add(key);
+            List<string> specification = GetSystemSpecificationPartIds(system);
+            foreach (int slot in state.ExaminedMissingSlots) {
+                if (slot < 0 || slot >= specification.Count)
+                    continue;
+                string id = specification[slot];
+                if (string.IsNullOrEmpty(id) || !IsPurchasablePart(id) ||
+                    InspectionVisualSystem.IsDependentVisualPart(system, id))
+                    continue;
+                PurchaseKey key = CreatePurchaseKey(loader, id, system);
+                if (key != null)
+                    Increment(targets, key, 1);
+            }
+        }
+
+        private static void QueueShoppingListTargets(
+            Dictionary<PurchaseKey, int> targets)
+        {
+            if (targets == null || targets.Count == 0)
+                return;
+
+            List<PurchaseKey> additions = new List<PurchaseKey>();
+            foreach (KeyValuePair<PurchaseKey, int> entry in targets) {
+                PurchaseKey key = entry.Key;
+                int desiredCount = Math.Max(0, entry.Value);
+                if (key == null || desiredCount <= 0)
+                    continue;
+
+                int currentCount;
+                int actualCount;
+                if (TryGetCurrentShopListCount(key, out actualCount)) {
+                    currentCount = Math.Max(0, actualCount);
+                    if (currentCount > 0)
+                        ObservedShopList[key] = currentCount;
+                    else
+                        ObservedShopList.Remove(key);
+                } else {
+                    ObservedShopList.TryGetValue(key, out currentCount);
+                }
+                int pendingCount;
+                PendingShoppingListCounts.TryGetValue(key, out pendingCount);
+
+                int missingCount = desiredCount - currentCount - pendingCount;
+                for (int index = 0; index < missingCount; index++)
+                    additions.Add(key);
+            }
             QueueShoppingListAdditions(additions);
         }
 
@@ -4792,66 +5475,6 @@ namespace Cms21GameplayPlus
                 count = 0;
                 return false;
             }
-        }
-
-        private static int GetVehicleRequiredCount(CarLoader loader,
-            PurchaseKey key)
-        {
-            if (loader == null || key == null)
-                return 0;
-
-            int count = 0;
-            if (key.Kind == PurchaseKind.Tire ||
-                key.Kind == PurchaseKind.Rim) {
-                List<WheelSpec> wheels = GetWheelSpecs(loader);
-                if (wheels.Count == 0)
-                    return 0;
-
-                WheelSpec front = wheels[0];
-                WheelSpec rear = wheels.Count > 1 ?
-                    wheels[wheels.Count - 1] : front;
-                if (WheelSpecMatchesKey(front, key))
-                    count += 2;
-                if (WheelSpecMatchesKey(rear, key))
-                    count += 2;
-                return Math.Min(4, count);
-            }
-
-            object configuredParts = InvokeNoArgs(loader, "GetParts") ??
-                ReadMember(loader, "Parts");
-            VisitCollection(configuredParts, delegate(object value) {
-                string id = ToText(ReadMember(value, "p_name"));
-                if (string.Equals(id, key.Id,
-                        StringComparison.OrdinalIgnoreCase))
-                    count++;
-            });
-            if (count > 0)
-                return count;
-
-            object partCache = InvokeNoArgs(loader, "GetPartScriptCache") ??
-                ReadMember(loader, "partScriptCache");
-            VisitCollection(partCache, delegate(object value) {
-                PartScript part = value as PartScript;
-                if (part != null && string.Equals(SafePartId(part), key.Id,
-                        StringComparison.OrdinalIgnoreCase))
-                    count++;
-            });
-            return count;
-        }
-
-        private static bool WheelSpecMatchesKey(WheelSpec wheel,
-            PurchaseKey key)
-        {
-            if (wheel == null || key == null || wheel.Size != key.Size)
-                return false;
-            if (key.Kind == PurchaseKind.Tire)
-                return string.Equals(wheel.TireId, key.Id,
-                    StringComparison.OrdinalIgnoreCase) &&
-                    wheel.Width == key.Width && wheel.Profile == key.Profile;
-            if (key.Kind == PurchaseKind.Rim)
-                return string.Equals(wheel.RimId, key.Id,
-                    StringComparison.OrdinalIgnoreCase) && wheel.ET == key.ET;
-            return false;
         }
 
         private static void ShowPresentPartPopup(PartScript part)
@@ -5008,6 +5631,7 @@ namespace Cms21GameplayPlus
 
         private static IEnumerator DrainShoppingListQueue(int generation)
         {
+            int addedCount = 0;
             try {
                 while (generation == shoppingListGeneration &&
                     IsInspectionSceneActive() &&
@@ -5019,11 +5643,38 @@ namespace Cms21GameplayPlus
                         ClearPendingShoppingListQueue();
                         yield break;
                     }
+                    addedCount++;
                     yield return null;
                 }
             } finally {
-                if (generation == shoppingListGeneration)
+                if (generation == shoppingListGeneration) {
                     shoppingListWorkerRunning = false;
+                    ShowShoppingListBatchFeedback(addedCount);
+                }
+            }
+        }
+
+        private static void ShowShoppingListBatchFeedback(int addedCount)
+        {
+            if (addedCount <= 0)
+                return;
+            try {
+                UIManager ui = UIManager.Get();
+                if (ui != null) {
+                    ui.ShowPopup(
+                        ModLocalization.Get(
+                            "LOC_SharpEyeAddedToShoppingList"),
+                        string.Format(ModLocalization.Get(
+                            "LOC_SharpEyeAddedPartsCount"), addedCount),
+                        PopupType.Normal);
+                }
+            } catch {
+            }
+            try {
+                SoundManager soundManager = SoundManager.Get();
+                if (soundManager != null)
+                    InvokeOneArg(soundManager, "PlaySFX", "AddItemToList");
+            } catch {
             }
         }
 
@@ -5156,6 +5807,125 @@ namespace Cms21GameplayPlus
                     examined++;
             }
             examined = Math.Min(examined, available);
+        }
+
+        private static void GetSystemPresentProgress(
+            InteractiveObject system, int skillLevel, out int examined,
+            out int available, out int full)
+        {
+            examined = 0;
+            available = 0;
+            full = 0;
+            if (!IsValidUnityObject(system))
+                return;
+
+            SystemPassState state = GetSystemPassState(system);
+            List<PartScript> parts = GetSystemParts(system);
+            for (int index = 0; index < parts.Count; index++) {
+                PartScript part = parts[index];
+                if (IsInspectionLogicallyUnmountedPart(part))
+                    continue;
+                string id = SafePartId(part);
+                if (string.IsNullOrEmpty(id) || !IsPurchasablePart(id) ||
+                    InspectionVisualSystem.IsDependentVisualPart(system, id))
+                    continue;
+                int required = GetPartInspectionSkillLevel(system, id);
+                if (required <= 0)
+                    continue;
+                full++;
+                if (required > skillLevel)
+                    continue;
+                available++;
+                int partInstanceId;
+                if (state != null &&
+                    TryGetInstanceId(part, out partInstanceId) &&
+                    state.ExaminedPartInstanceIds.Contains(partInstanceId))
+                    examined++;
+            }
+        }
+
+        private static void GetInspectionGroupPresentProgress(
+            InteractiveObject system, int skillLevel, out int examined,
+            out int available, out int full)
+        {
+            InspectionSystemGroup group = GetInspectionSystemGroup(system);
+            if (group == InspectionSystemGroup.None) {
+                GetSystemPresentProgress(system, skillLevel, out examined,
+                    out available, out full);
+                return;
+            }
+
+            examined = 0;
+            available = 0;
+            full = 0;
+            CarLoader loader = GetCarLoader(system);
+            List<InteractiveObject> systems = GetInspectionSystems(loader);
+            for (int index = 0; index < systems.Count; index++) {
+                InteractiveObject member = systems[index];
+                if (GetInspectionSystemGroup(member) != group)
+                    continue;
+                int memberExamined;
+                int memberAvailable;
+                int memberFull;
+                GetSystemPresentProgress(member, skillLevel,
+                    out memberExamined, out memberAvailable, out memberFull);
+                examined += memberExamined;
+                available += memberAvailable;
+                full += memberFull;
+            }
+        }
+
+        private static void GetBodyPresentProgress(CarLoader loader,
+            int skillLevel, out int examined, out int available, out int full)
+        {
+            examined = 0;
+            available = 0;
+            full = 0;
+            if (!IsValidUnityObject(loader) || skillLevel <= 0)
+                return;
+
+            BodyPassState state = GetBodyPassState(loader);
+            List<BodyPartSlot> parts = GetBodyParts(loader);
+            for (int index = 0; index < parts.Count; index++) {
+                BodyPartSlot slot = parts[index];
+                if (slot == null || IsBodyPartUnmounted(slot))
+                    continue;
+                full++;
+                available++;
+                if (state != null && state.ExaminedSlots.Contains(slot.Index))
+                    examined++;
+            }
+        }
+
+        private static void GetInspectionGroupAvailableProgress(
+            InteractiveObject system, int skillLevel, out int examined,
+            out int available, out int full)
+        {
+            InspectionSystemGroup group = GetInspectionSystemGroup(system);
+            if (group == InspectionSystemGroup.None) {
+                GetSystemAvailableProgress(system, skillLevel, out examined,
+                    out available, out full);
+                return;
+            }
+
+            examined = 0;
+            available = 0;
+            full = 0;
+            CarLoader loader = GetCarLoader(system);
+            List<InteractiveObject> systems = GetInspectionSystems(loader);
+            for (int index = 0; index < systems.Count; index++) {
+                InteractiveObject member = systems[index];
+                if (GetInspectionSystemGroup(member) != group)
+                    continue;
+                int memberExamined;
+                int memberAvailable;
+                int memberFull;
+                GetSystemAvailableProgress(member, skillLevel,
+                    out memberExamined, out memberAvailable, out memberFull);
+                examined += memberExamined;
+                available += memberAvailable;
+                full += memberFull;
+            }
         }
 
         private static bool IsUnmountedPart(PartScript part)
@@ -5723,6 +6493,11 @@ namespace Cms21GameplayPlus
             if (!TryGetInstanceId(system, out systemId))
                 return string.Empty;
 
+            string groupName = GetInspectionSystemGroupName(
+                GetInspectionSystemGroup(system));
+            if (IsUserFacingSystemName(groupName))
+                return groupName;
+
             string specificName = GetSpecificInspectionSystemName(system);
             if (IsUserFacingSystemName(specificName))
                 return specificName;
@@ -6035,7 +6810,7 @@ namespace Cms21GameplayPlus
                     StringComparison.OrdinalIgnoreCase);
         }
 
-        private static void SetInspectionIndicator(InteractiveObject system,
+        private static void SetInspectionIndicator(UnityEngine.Object system,
             int examined, int available)
         {
             int systemId;
@@ -6048,15 +6823,15 @@ namespace Cms21GameplayPlus
                 !TryGetInstanceId(indicatorSystem, out indicatorSystemId) ||
                 indicatorSystemId != systemId ||
                 !string.Equals(indicatorText, text, StringComparison.Ordinal);
-            if (!changed)
-                return;
             try {
                 UIManager ui = UIManager.Get();
                 if (ui != null)
                     ui.SetBonusTextDescription(text);
-                indicatorSystem = system;
-                indicatorText = text;
-                indicatorDirty = false;
+                if (changed) {
+                    indicatorSystem = system;
+                    indicatorText = text;
+                    indicatorDirty = false;
+                }
             } catch {
             }
         }
@@ -6134,31 +6909,6 @@ namespace Cms21GameplayPlus
                     groupIndex++) {
                     ConsumePerfectGroup(groups[groupIndex], remaining);
                 }
-            }
-        }
-
-        private static void SubtractPerfectSystemParts(
-            Dictionary<PurchaseKey, int> remaining, CarLoader loader,
-            InteractiveObject system)
-        {
-            if (remaining == null || loader == null || system == null)
-                return;
-
-            List<PartScript> parts = GetSystemParts(system);
-            for (int index = 0; index < parts.Count; index++) {
-                PartScript part = parts[index];
-                if (IsInspectionLogicallyUnmountedPart(part) ||
-                    part.Condition < PerfectConditionThreshold)
-                    continue;
-                string id = SafePartId(part);
-                if (string.IsNullOrEmpty(id))
-                    continue;
-                PurchaseKey key = CreatePurchaseKey(loader, id, system);
-                int count;
-                if (key == null || !remaining.TryGetValue(key, out count) ||
-                    count <= 0)
-                    continue;
-                remaining[key] = count - 1;
             }
         }
 
@@ -6285,7 +7035,7 @@ namespace Cms21GameplayPlus
             return copy;
         }
 
-        private static bool AddWheelToShoppingList(UIManager ui,
+        private static bool AddShoppingListItemSilently(UIManager ui,
             PurchaseKey key, ShopListItemDataEx additionalData)
         {
             if (ui == null || key == null || additionalData == null)
@@ -6322,29 +7072,9 @@ namespace Cms21GameplayPlus
                 }
 
                 Increment(ObservedShopList, key, 1);
-                ShowWheelShoppingListFeedback(ui, key);
                 return true;
             } catch {
                 return false;
-            }
-        }
-
-        private static void ShowWheelShoppingListFeedback(UIManager ui,
-            PurchaseKey key)
-        {
-            if (ui == null || key == null)
-                return;
-            try {
-                ui.ShowPopup(ModLocalization.Get("LOC_SharpEyeAddedToShoppingList"),
-                    GetPartDisplayName(key.Id) + BuildShopListSuffix(key),
-                    PopupType.Normal);
-            } catch {
-            }
-            try {
-                SoundManager soundManager = SoundManager.Get();
-                if (soundManager != null)
-                    InvokeOneArg(soundManager, "PlaySFX", "AddItemToList");
-            } catch {
             }
         }
 
@@ -6371,36 +7101,7 @@ namespace Cms21GameplayPlus
             additionalData.Profile = key.Profile;
             additionalData.ET = key.ET;
 
-            if (key.Kind == PurchaseKind.Tire ||
-                key.Kind == PurchaseKind.Rim)
-                return AddWheelToShoppingList(ui, key, additionalData);
-
-            string suffix = BuildShopListSuffix(key);
-            try {
-                suppressShopListObserver = true;
-                ui.AddToShopList(key.Id, suffix, additionalData);
-            } catch {
-                return false;
-            } finally {
-                suppressShopListObserver = false;
-            }
-
-            Increment(ObservedShopList, key, 1);
-            return true;
-        }
-
-        private static string BuildShopListSuffix(PurchaseKey key)
-        {
-            if (key.Kind == PurchaseKind.Tire) {
-                return " (" + key.Width.ToString(CultureInfo.InvariantCulture) +
-                    "/" + key.Profile.ToString(CultureInfo.InvariantCulture) +
-                    "R" + key.Size.ToString(CultureInfo.InvariantCulture) + ")";
-            }
-            if (key.Kind == PurchaseKind.Rim) {
-                return " (" + key.Size.ToString(CultureInfo.InvariantCulture) +
-                    "\") ET: " + key.ET.ToString(CultureInfo.InvariantCulture);
-            }
-            return string.Empty;
+            return AddShoppingListItemSilently(ui, key, additionalData);
         }
 
         private static PurchaseKey CreateObservedKey(string id, string suffix)
@@ -6794,9 +7495,18 @@ namespace Cms21GameplayPlus
                     typeof(InteractiveObject) });
         }
 
-        private static bool Prefix()
+        private static bool Prefix(GameObject __0, string __1,
+            InteractiveObject __2)
         {
-            return SharpEyeShoppingListFeature.ShouldAllowNativeMouseOver();
+            return SharpEyeShoppingListFeature.
+                ShouldAllowNativeMouseOver();
+        }
+
+        private static void Postfix(GameObject __0, string __1,
+            InteractiveObject __2)
+        {
+            SharpEyeShoppingListFeature.
+                HandleNativeBodyConditionInspector(__0, __1, __2);
         }
     }
 

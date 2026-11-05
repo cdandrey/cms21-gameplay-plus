@@ -13,12 +13,43 @@ namespace Cms21GameplayPlus
         private static class InspectionInputSystem
         {
             private static InspectionHoverState activeExamineHover;
-            private static InspectionHoverState activeResetHover;
             private static bool examineHeld;
+            private static bool freeViewActive;
+            private static float unavailableSkillNoticeUntil;
 
             internal static bool IsExamineHeld
             {
                 get { return examineHeld; }
+            }
+
+            internal static bool IsFreeViewActive
+            {
+                get { return freeViewActive; }
+            }
+
+            internal static bool IsUnavailableSkillNoticeActive
+            {
+                get { return Time.unscaledTime < unavailableSkillNoticeUntil; }
+            }
+
+            internal static void UpdateFreeViewToggle(int skillLevel)
+            {
+                if (!Input.GetKeyDown(KeyCode.V))
+                    return;
+
+                if (skillLevel <= 0) {
+                    freeViewActive = true;
+                    unavailableSkillNoticeUntil = Time.unscaledTime + 2f;
+                    return;
+                }
+
+                unavailableSkillNoticeUntil = 0f;
+                freeViewActive = !freeViewActive;
+                examineHeld = false;
+                CancelActiveExamineHold();
+                ResetShoppingListHoldState();
+                SetSharpEyeCursorFill(0f);
+                PlaySwitchModeSound();
             }
 
             internal static bool Tick(Raycast raycast,
@@ -28,34 +59,46 @@ namespace Cms21GameplayPlus
                 examineHeld = Input.GetMouseButton(0);
                 if (skillLevel <= 0) {
                     CancelActiveExamineHold();
-                    ClearActiveResetHold();
-                    ResetInspectionResetState();
+                    ResetShoppingListHoldState();
                     return false;
                 }
 
                 if (Input.GetKeyDown(KeyCode.Tab))
                     InspectionUiSystem.ToggleSystemTable();
 
-                bool changed = UpdateResetInput(raycast, hover, targetState);
-                if (changed)
-                    return true;
-                return UpdateExamineInput(hover, targetState);
+                CarLoader loader = IsValidUnityObject(hover.Loader) ?
+                    hover.Loader : ResolveInspectionLoader(raycast);
+                UpdateShoppingListInput(loader, true);
+                return UpdateExamineInput(hover, targetState, true);
             }
 
-            internal static void Reset()
+            internal static bool TickFreeView(InspectionHoverState hover,
+                InspectionTargetState targetState, int skillLevel)
+            {
+                examineHeld = Input.GetMouseButton(0);
+                UpdateShoppingListInput(hover.Loader, false);
+                if (skillLevel <= 0) {
+                    CancelActiveExamineHold();
+                    return false;
+                }
+                return UpdateExamineInput(hover, targetState, false);
+            }
+
+            internal static void Reset(bool startFreeView = false)
             {
                 examineHeld = false;
+                freeViewActive = startFreeView;
+                unavailableSkillNoticeUntil = 0f;
                 CancelActiveExamineHold();
-                ClearActiveResetHold();
-                ResetInspectionResetState();
+                ResetShoppingListHoldState();
             }
 
             private static bool UpdateExamineInput(InspectionHoverState hover,
-                InspectionTargetState targetState)
+                InspectionTargetState targetState, bool includeMissingParts)
             {
                 if (!IsValidUnityObject(activeExamineHover.Current))
                     activeExamineHover = new InspectionHoverState();
-                InteractiveObject target = hover.Current;
+                UnityEngine.Object target = hover.Current;
                 if (!IsValidUnityObject(target)) {
                     CancelActiveExamineHold();
                     return false;
@@ -70,7 +113,8 @@ namespace Cms21GameplayPlus
                     return false;
                 }
 
-                return InspectionProcessSystem.UpdateExamineHold(hover);
+                return InspectionProcessSystem.UpdateExamineHold(hover,
+                    includeMissingParts);
             }
 
             private static void CancelActiveExamineHold()
@@ -81,101 +125,59 @@ namespace Cms21GameplayPlus
                 activeExamineHover = new InspectionHoverState();
             }
 
-            private static bool UpdateResetInput(Raycast raycast,
-                InspectionHoverState hover, InspectionTargetState targetState)
+            private static void UpdateShoppingListInput(CarLoader loader,
+                bool includeMissingParts)
             {
                 if (examineHeld) {
-                    ClearActiveResetHold();
-                    inspectionSystemResetHoldProgress = 0f;
-                    inspectionVehicleResetHoldProgress = 0f;
-                    return false;
+                    ResetShoppingListHoldState();
+                    return;
                 }
 
-                CarLoader loader = IsValidUnityObject(hover.Loader) ?
-                    hover.Loader : ResolveInspectionLoader(raycast);
-                if (IsValidUnityObject(loader))
-                    inspectionResetLoader = loader;
-                else if (IsValidUnityObject(inspectionResetLoader))
-                    loader = inspectionResetLoader;
-                else {
-                    loader = null;
-                    inspectionResetLoader = null;
+                bool addAllHeld = Input.GetKey(KeyCode.Space);
+                bool addProblematicHeld = !addAllHeld &&
+                    (Input.GetKey(KeyCode.LeftAlt) ||
+                        Input.GetKey(KeyCode.RightAlt));
+                if (!addAllHeld) {
+                    inspectionAllAddHoldProgress = 0f;
+                    inspectionAllAddTriggered = false;
+                }
+                if (!addProblematicHeld) {
+                    inspectionProblematicAddHoldProgress = 0f;
+                    inspectionProblematicAddTriggered = false;
+                }
+                if (!addAllHeld && !addProblematicHeld)
+                    return;
+
+                if (!IsValidUnityObject(loader) ||
+                    !InspectionProcessSystem.HasVehicleProgress(loader)) {
+                    ResetShoppingListHoldState();
+                    return;
                 }
 
-                bool vehicleHasProgress =
-                    InspectionProcessSystem.HasVehicleProgress(loader);
-                bool resetAllDown = Input.GetKey(KeyCode.Space);
-                if (resetAllDown)
-                    ClearActiveResetHold();
-                if (!resetAllDown || !vehicleHasProgress) {
-                    inspectionVehicleResetHoldProgress = 0f;
-                    inspectionVehicleResetTriggered = false;
-                } else if (!inspectionVehicleResetTriggered) {
-                    inspectionVehicleResetHoldProgress += Time.deltaTime;
-                    if (inspectionVehicleResetHoldProgress >=
-                        GetSharpEyeResetHoldSeconds()) {
-                        bool changed = InspectionProcessSystem.ResetVehicle(
-                            loader);
-                        inspectionVehicleResetTriggered = changed;
-                        inspectionVehicleResetHoldProgress = 0f;
-                        inspectionSystemResetHoldProgress = 0f;
-                        if (changed)
-                            return true;
-                    }
+                if (addAllHeld) {
+                    if (inspectionAllAddTriggered)
+                        return;
+                    inspectionAllAddHoldProgress += Time.deltaTime;
+                    if (inspectionAllAddHoldProgress <
+                        GetSharpEyeShoppingListHoldSeconds())
+                        return;
+                    inspectionAllAddHoldProgress = 0f;
+                    inspectionAllAddTriggered = true;
+                    QueueExaminedShoppingList(loader, false,
+                        includeMissingParts);
+                    return;
                 }
 
-                bool resetSystemDown = Input.GetKey(KeyCode.LeftAlt) ||
-                    Input.GetKey(KeyCode.RightAlt);
-                if (!resetSystemDown) {
-                    ClearActiveResetHold();
-                    inspectionSystemResetHoldProgress = 0f;
-                    inspectionSystemResetTriggered = false;
-                    return false;
-                }
-                if (resetAllDown)
-                    return false;
-
-                if (!IsValidUnityObject(activeResetHover.Current)) {
-                    activeResetHover = new InspectionHoverState();
-                    bool targetHasProgress =
-                        IsValidUnityObject(hover.Current) &&
-                        targetState.HasProgress;
-                    if (!targetHasProgress ||
-                        (!IsValidUnityObject(hover.Body) &&
-                            (!IsValidUnityObject(hover.System) ||
-                                targetState.Available <= 0)))
-                        return false;
-
-                    activeResetHover = hover;
-                    inspectionSystemResetHoldProgress = 0f;
-                    inspectionSystemResetTriggered = false;
-                }
-
-                if (inspectionSystemResetTriggered)
-                    return false;
-
-                inspectionSystemResetHoldProgress += Time.deltaTime;
-                if (inspectionSystemResetHoldProgress <
-                    GetSharpEyeResetHoldSeconds())
-                    return false;
-
-                bool targetChanged = InspectionProcessSystem.ResetTarget(
-                    activeResetHover);
-                inspectionSystemResetTriggered = targetChanged;
-                inspectionSystemResetHoldProgress = 0f;
-                if (targetChanged)
-                    ClearActiveResetTargetAfterTrigger();
-                return targetChanged;
-            }
-
-            private static void ClearActiveResetHold()
-            {
-                activeResetHover = new InspectionHoverState();
-            }
-
-            private static void ClearActiveResetTargetAfterTrigger()
-            {
-                activeResetHover = new InspectionHoverState();
+                if (inspectionProblematicAddTriggered)
+                    return;
+                inspectionProblematicAddHoldProgress += Time.deltaTime;
+                if (inspectionProblematicAddHoldProgress <
+                    GetSharpEyeShoppingListHoldSeconds())
+                    return;
+                inspectionProblematicAddHoldProgress = 0f;
+                inspectionProblematicAddTriggered = true;
+                QueueExaminedShoppingList(loader, true,
+                    includeMissingParts);
             }
         }
     }

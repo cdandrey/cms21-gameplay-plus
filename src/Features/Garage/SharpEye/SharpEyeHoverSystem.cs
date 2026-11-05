@@ -15,15 +15,23 @@ namespace Cms21GameplayPlus
             internal CarLoader Loader;
             internal InteractiveObject System;
             internal InteractiveObject Body;
+            internal BodyPartSlot BodySlot;
 
-            internal InteractiveObject Current
+            internal UnityEngine.Object Current
             {
-                get { return System ?? Body; }
+                get {
+                    if (IsValidUnityObject(System))
+                        return System;
+                    if (IsValidUnityObject(Body))
+                        return Body;
+                    return BodySlot != null && IsValidUnityObject(Loader) ?
+                        Loader : null;
+                }
             }
 
             internal bool IsBody
             {
-                get { return Body != null; }
+                get { return BodySlot != null || Body != null; }
             }
         }
 
@@ -49,7 +57,7 @@ namespace Cms21GameplayPlus
                     int examined;
                     int available;
                     int full;
-                    GetSystemAvailableProgress(system, skillLevel,
+                    GetInspectionGroupAvailableProgress(system, skillLevel,
                         out examined, out available, out full);
                     if (available > 0 && UsesSharpEyeInspection(system)) {
                         state.System = system;
@@ -58,12 +66,26 @@ namespace Cms21GameplayPlus
                 }
 
                 InteractiveObject body;
+                BodyPartSlot bodySlot;
                 if (TryGetBodySelectionHit(raycast, state.Loader,
-                        mousePosition, out body) && IsValidUnityObject(body))
+                        mousePosition, out body, out bodySlot)) {
                     state.Body = body;
+                    state.BodySlot = bodySlot;
+                }
                 return state;
             }
 
+            internal static InspectionHoverState ResolveFreeView(
+                CarLoader loader, PartScript part)
+            {
+                InspectionHoverState state = new InspectionHoverState();
+                state.Loader = loader;
+                if (!IsValidUnityObject(loader) || !IsValidUnityObject(part))
+                    return state;
+
+                state.System = FindInspectionSystemForPart(loader, part);
+                return state;
+            }
         }
     }
 }

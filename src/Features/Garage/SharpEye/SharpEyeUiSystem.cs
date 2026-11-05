@@ -17,6 +17,7 @@ namespace Cms21GameplayPlus
                     RestoreInspectionFooterAfterHold();
                     HideInspectionActionHints();
                     HideInspectionShowSystemsHint();
+                    HideInspectionFreeViewHint();
                     if (inspectionSystemListVisible ||
                         inspectionSystemListPanel != null)
                         DestroyInspectionSystemList();
@@ -39,8 +40,28 @@ namespace Cms21GameplayPlus
                 UpdateInspectionVehicleTitleUi(loader, skillLevel);
                 UpdateInspectionSystemListUi(loader);
                 UpdateInspectionResetHints(loader,
-                    IsValidUnityObject(hover.Current) ? hover.Current : null,
-                    hover.IsBody, targetState, skillLevel, examining);
+                    IsValidUnityObject(hover.Current) &&
+                        targetState.CanExamine,
+                    examining, false);
+            }
+
+            internal static void TickFreeView(CarLoader loader,
+                int skillLevel, bool canExamine)
+            {
+                bool examining = InspectionInputSystem.IsExamineHeld &&
+                    canExamine;
+                if (examining)
+                    SuppressInspectionFooterForHold();
+                else
+                    RestoreInspectionFooterAfterHold();
+                HideInspectionShowSystemsHint();
+                DestroyInspectionSystemListPanel();
+                UpdateInspectionVehicleTitleUi(
+                    IsValidUnityObject(loader) ? loader : null,
+                    skillLevel);
+                UpdateInspectionResetHints(
+                    IsValidUnityObject(loader) ? loader : null,
+                    canExamine, examining, true);
             }
 
             internal static void ToggleSystemTable()

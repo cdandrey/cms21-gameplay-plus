@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using UnityEngine;
 
 #if NET6_0_OR_GREATER
 using Il2CppCMS.Containers;
@@ -15,8 +16,10 @@ namespace Cms21GameplayPlus
         private static MethodInfo notifyItemRemoved;
         private static MethodInfo notifyGroupRemoved;
         private static MethodInfo setBrakeDrumRepairable;
+        private static MethodInfo updateExternalIndicators;
         private static bool cacheMethodsResolved;
         private static bool repairabilityMethodResolved;
+        private static bool externalIndicatorsMethodResolved;
 
         public static void NotifyItemRemoved(Item item)
         {
@@ -40,21 +43,35 @@ namespace Cms21GameplayPlus
             InvokeSafely(setBrakeDrumRepairable, repairable);
         }
 
+        public static void UpdateExternalIndicators(Transform inspectorRoot,
+            string itemId)
+        {
+            if (inspectorRoot == null || string.IsNullOrEmpty(itemId))
+                return;
+            EnsureExternalIndicatorsMethod();
+            InvokeSafely(updateExternalIndicators, inspectorRoot, itemId);
+        }
+
         private static void EnsureCacheMethods()
         {
             if (cacheMethodsResolved)
                 return;
 
-            Type cacheType = Type.GetType(
-                "Cms21UiPlus.OwnedPartCache, " + UiAssemblyName, false);
-            if (cacheType == null)
-                return;
-
-            notifyItemRemoved = cacheType.GetMethod("NotifyItemRemoved",
-                BindingFlags.Public | BindingFlags.Static);
-            notifyGroupRemoved = cacheType.GetMethod("NotifyGroupRemoved",
-                BindingFlags.Public | BindingFlags.Static);
             cacheMethodsResolved = true;
+            try {
+                Type cacheType = Type.GetType(
+                    "Cms21UiPlus.OwnedPartCache, " + UiAssemblyName, false);
+                if (cacheType == null)
+                    return;
+
+                notifyItemRemoved = cacheType.GetMethod("NotifyItemRemoved",
+                    BindingFlags.Public | BindingFlags.Static);
+                notifyGroupRemoved = cacheType.GetMethod("NotifyGroupRemoved",
+                    BindingFlags.Public | BindingFlags.Static);
+            } catch (Exception exception) {
+                ModLogger.Log("[UIIntegration] UI+ cache API lookup failed." +
+                    Environment.NewLine + exception, Types.LoggingLevels.Warning);
+            }
         }
 
         private static void EnsureRepairabilityMethod()
@@ -62,14 +79,43 @@ namespace Cms21GameplayPlus
             if (repairabilityMethodResolved)
                 return;
 
-            Type rulesType = Type.GetType(
-                "Cms21UiPlus.PartRepairabilityRules, " + UiAssemblyName, false);
-            if (rulesType == null)
+            repairabilityMethodResolved = true;
+            try {
+                Type rulesType = Type.GetType(
+                    "Cms21UiPlus.PartRepairabilityRules, " + UiAssemblyName,
+                    false);
+                if (rulesType == null)
+                    return;
+
+                setBrakeDrumRepairable = rulesType.GetMethod(
+                    "SetBrakeDrumRepairable",
+                    BindingFlags.Public | BindingFlags.Static);
+            } catch (Exception exception) {
+                ModLogger.Log("[UIIntegration] UI+ repairability API lookup failed." +
+                    Environment.NewLine + exception, Types.LoggingLevels.Warning);
+            }
+        }
+
+        private static void EnsureExternalIndicatorsMethod()
+        {
+            if (externalIndicatorsMethodResolved)
                 return;
 
-            setBrakeDrumRepairable = rulesType.GetMethod("SetBrakeDrumRepairable",
-                BindingFlags.Public | BindingFlags.Static);
-            repairabilityMethodResolved = true;
+            externalIndicatorsMethodResolved = true;
+            try {
+                Type indicatorsType = Type.GetType(
+                    "Cms21UiPlus.MountPartCardIndicatorsFeature, " +
+                        UiAssemblyName, false);
+                if (indicatorsType == null)
+                    return;
+
+                updateExternalIndicators = indicatorsType.GetMethod(
+                    "UpdateExternalIndicators",
+                    BindingFlags.Public | BindingFlags.Static);
+            } catch (Exception exception) {
+                ModLogger.Log("[UIIntegration] UI+ card API lookup failed." +
+                    Environment.NewLine + exception, Types.LoggingLevels.Warning);
+            }
         }
 
         private static void InvokeSafely(MethodInfo method,

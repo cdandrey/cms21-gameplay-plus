@@ -37,16 +37,15 @@ namespace Cms21GameplayPlus
                     return result;
 
                 if (IsValidUnityObject(hover.System)) {
-                    GetSystemAvailableProgress(hover.System, skillLevel,
-                        out result.Examined, out result.Available,
+                    GetInspectionGroupAvailableProgress(hover.System,
+                        skillLevel, out result.Examined, out result.Available,
                         out result.Full);
                     result.Completed = result.Available > 0 &&
                         result.Examined >= result.Available;
                     return result;
                 }
 
-                if (!IsValidUnityObject(hover.Body) ||
-                    !IsValidUnityObject(hover.Loader))
+                if (!hover.IsBody || !IsValidUnityObject(hover.Loader))
                     return result;
                 BodyPassState bodyState = GetBodyPassState(hover.Loader);
                 if (bodyState == null || bodyState.Total <= 0)
@@ -59,22 +58,42 @@ namespace Cms21GameplayPlus
                 return result;
             }
 
-            internal static bool UpdateExamineHold(InspectionHoverState hover)
+            internal static InspectionTargetState GetFreeViewTargetState(
+                InspectionHoverState hover, int skillLevel)
             {
-                if (IsValidUnityObject(hover.Body) &&
-                    IsValidUnityObject(hover.Loader))
-                    return UpdateBodyHold(hover.Loader);
+                InspectionTargetState result = new InspectionTargetState();
+                if (skillLevel <= 0 ||
+                    !IsValidUnityObject(hover.Current))
+                    return result;
+
+                if (IsValidUnityObject(hover.System)) {
+                    GetInspectionGroupPresentProgress(hover.System,
+                        skillLevel, out result.Examined, out result.Available,
+                        out result.Full);
+                    result.Completed = result.Available > 0 &&
+                        result.Examined >= result.Available;
+                    return result;
+                }
+
+                return result;
+            }
+
+            internal static bool UpdateExamineHold(InspectionHoverState hover,
+                bool includeMissingParts)
+            {
+                if (hover.IsBody && IsValidUnityObject(hover.Loader))
+                    return includeMissingParts &&
+                        UpdateBodyHold(hover.Loader, true);
                 if (!IsValidUnityObject(hover.System))
                     return false;
                 SystemPassState state = GetSystemPassState(hover.System);
-                return state != null &&
-                    UpdateManualCustomHold(hover.System, state);
+                return state != null && UpdateManualCustomHold(
+                    hover.System, state, includeMissingParts);
             }
 
             internal static void CancelExamineHold(InspectionHoverState hover)
             {
-                if (IsValidUnityObject(hover.Body) &&
-                    IsValidUnityObject(hover.Loader)) {
+                if (hover.IsBody && IsValidUnityObject(hover.Loader)) {
                     ResetBodyHold(GetBodyPassState(hover.Loader));
                     return;
                 }
@@ -88,28 +107,6 @@ namespace Cms21GameplayPlus
                     HasVehicleInspectionProgress(loader);
             }
 
-            internal static bool ResetTarget(InspectionHoverState hover)
-            {
-                if (!IsValidUnityObject(hover.Current) ||
-                    !IsValidUnityObject(hover.Loader))
-                    return false;
-                if (hover.IsBody) {
-                    ResetBodyInspection(hover.Loader);
-                } else {
-                    ResetSystemInspection(hover.System);
-                }
-                MarkInspectionProgressChanged();
-                PlaySwitchModeSound();
-                return true;
-            }
-
-            internal static bool ResetVehicle(CarLoader loader)
-            {
-                if (!IsValidUnityObject(loader))
-                    return false;
-                ResetVehicleInspection(loader);
-                return true;
-            }
         }
     }
 }

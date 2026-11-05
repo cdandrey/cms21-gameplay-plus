@@ -14,9 +14,7 @@ namespace Cms21GameplayPlus
                 InspectionTargetState targetState, int skillLevel)
             {
                 if (skillLevel <= 0) {
-                    ClearSystemIndicator();
-                    SetMouseOverDescription(GetInspectionHintLabel(
-                        "LOC_SharpEyeInspectionUnavailableSkill"), true);
+                    ShowUnavailableSkill();
                     return;
                 }
 
@@ -28,16 +26,52 @@ namespace Cms21GameplayPlus
                     return;
                 }
 
-                if (IsValidUnityObject(hover.Body) &&
-                    IsValidUnityObject(hover.Loader)) {
+                if (hover.IsBody && IsValidUnityObject(hover.Loader)) {
                     SetMouseOverDescription(GetBodyDisplayName());
-                    SetInspectionIndicator(hover.Body,
+                    SetInspectionIndicator(IsValidUnityObject(hover.Body) ?
+                            (UnityEngine.Object)hover.Body : hover.Loader,
                         targetState.Examined, targetState.Available);
                     return;
                 }
 
                 ClearSystemIndicator();
                 ClearMouseOverDescription();
+            }
+
+            internal static void UpdateFreeView(InspectionHoverState hover,
+                InspectionTargetState targetState, int skillLevel)
+            {
+                if (!IsValidUnityObject(hover.Current)) {
+                    ClearSystemIndicator();
+                    ClearMouseOverDescription();
+                    return;
+                }
+                if (skillLevel <= 0 || targetState.Available <= 0) {
+                    ClearSystemIndicator();
+                    if (InspectionInputSystem.IsExamineHeld)
+                        ShowUnavailableSkill();
+                    else
+                        ClearMouseOverDescription();
+                    return;
+                }
+                if (IsValidUnityObject(hover.System)) {
+                    SetMouseOverDescription(GetLocalizedSystemName(
+                        hover.System));
+                    SetInspectionIndicator(hover.System,
+                        targetState.Examined,
+                        System.Math.Max(0, targetState.Available -
+                            targetState.Examined));
+                    return;
+                }
+                ClearSystemIndicator();
+                ClearMouseOverDescription();
+            }
+
+            internal static void ShowUnavailableSkill()
+            {
+                ClearSystemIndicator();
+                SetMouseOverDescription(GetInspectionHintLabel(
+                    "LOC_SharpEyeInspectionUnavailableSkill"), true);
             }
 
             internal static void Clear()

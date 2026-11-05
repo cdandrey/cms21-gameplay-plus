@@ -112,16 +112,15 @@ namespace Cms21GameplayPlus
                 }
 
                 if (IsValidUnityObject(hover.System)) {
-                    ClearBodyHighlight();
+                    RestoreBodyBaseHighlight();
                     UpdateEmptySystemHighlight(hover.System,
                         targetState.Completed);
                     return;
                 }
 
                 ClearEmptySystemHighlight();
-                if (IsValidUnityObject(hover.Body) &&
-                    IsValidUnityObject(hover.Loader)) {
-                    ShowBodyHover(hover.Loader, hover.Body,
+                if (hover.IsBody && IsValidUnityObject(hover.Loader)) {
+                    ShowBodyHover(hover.Loader, hover.Body, hover.BodySlot,
                         targetState.Completed);
                     return;
                 }

@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 
 #if NET6_0_OR_GREATER
@@ -21,15 +20,36 @@ namespace Cms21GameplayPlus
             private static float proximityExitDistance;
             private static Transform proximityRoot;
             private const float ProximityEntryExitDelta = 0.25f;
-            private const int ViewportSampleX = 5;
-            private const int ViewportSampleY = 4;
-            private const int ViewportSampleZ = 5;
-            private const int MinimumVisibleViewportSamples = 10;
+            private static readonly Plane[] proximityFrustumPlanes =
+                new Plane[6];
             private static bool blockBodyDisassemblyUntilMouseOverClear;
             private static bool sharpEyeEntryPending;
             private static bool proximityEntryRangeInitialized;
             private static bool proximityEntryRangeGraceActive;
             private static float proximityEntryExitDistance;
+            private static PartScript freeViewPartInspectorPart;
+            private static Highlighter freeViewPartHighlighter;
+            private static readonly System.Reflection.MethodInfo
+                freeViewHighlighterOnMethod =
+                    ResolveFreeViewHighlighterMethod("On",
+                        new[] { typeof(Color) });
+            private static readonly System.Reflection.MethodInfo
+                freeViewHighlighterOffMethod =
+                    ResolveFreeViewHighlighterMethod("Off",
+                        System.Type.EmptyTypes);
+            private static readonly object[] freeViewHighlighterOnArguments =
+                { Color.yellow };
+            private static GameObject freeViewPartInspectorTemplate;
+            private static System.Type freeViewPartInspectorType;
+            private static System.IntPtr freeViewPartInspectorClass;
+            private static Vector2 freeViewPartInspectorAnchorMin;
+            private static Vector2 freeViewPartInspectorAnchorMax;
+            private static Vector3 freeViewPartInspectorAnchoredPosition;
+            private static Vector2 freeViewPartInspectorSizeDelta;
+            private static Vector2 freeViewPartInspectorPivot;
+            private static Vector3 freeViewPartInspectorScale;
+            private static Quaternion freeViewPartInspectorRotation;
+            private static int freeViewPartInspectorReadyFrame = -1;
 
             internal static void PrepareSharpEyeEntry(GameMode mode,
                 gameMode requestedMode)
@@ -48,6 +68,10 @@ namespace Cms21GameplayPlus
                 }
 
                 sharpEyeEntryPending = true;
+                CarLoader entryLoader = GetHoveredCarLoader(null);
+                if (IsValidUnityObject(entryLoader))
+                    CaptureFreeViewEntryPartVisuals(entryLoader);
+
                 bool fromBodyDisassembly =
                     currentMode == gameMode.GarageDisassemble ||
                     (IsTransientUiMode(currentMode) &&
@@ -64,6 +88,9 @@ namespace Cms21GameplayPlus
 
             internal static void OnGameModeChanged(gameMode currentMode)
             {
+                if (GlobalState.IsGarageSceneActive)
+                    CaptureFreeViewPartInspectorTemplate();
+
                 if (!IsInspectionSceneActive()) {
                     failSafeExitPending = false;
                     blockBodyDisassemblyUntilMouseOverClear = false;
@@ -120,12 +147,47 @@ namespace Cms21GameplayPlus
                         return;
                     lastTickFrame = Time.frameCount;
 
+                    if (GlobalState.IsGarageSceneActive)
+                        CaptureFreeViewPartInspectorTemplate();
+
                     int skillLevel = GetInspectionSkillLevel();
                     CarLoader loader = ResolveInspectionLoader(raycast);
                     if (IsOutsideInspectionRange(loader)) {
                         ExitInspectionMode();
                         return;
                     }
+
+                    InspectionInputSystem.UpdateFreeViewToggle(skillLevel);
+                    if (InspectionInputSystem.IsFreeViewActive) {
+                        if (IsValidUnityObject(loader))
+                            inspectionResetLoader = loader;
+                        capturedExamineSystem = null;
+                        InspectionVisualSystem.Exit();
+                        PartScript freeViewPart = ResolveFreeViewPart(raycast,
+                            loader);
+                        InspectionHoverState freeViewHover =
+                            InspectionHoverSystem.ResolveFreeView(loader,
+                                freeViewPart);
+                        InspectionTargetState freeViewTargetState =
+                            InspectionProcessSystem.GetFreeViewTargetState(
+                                freeViewHover, skillLevel);
+                        if (InspectionInputSystem.TickFreeView(freeViewHover,
+                                freeViewTargetState, skillLevel)) {
+                            freeViewTargetState = InspectionProcessSystem.
+                                GetFreeViewTargetState(freeViewHover, skillLevel);
+                        }
+                        InspectionUiSystem.TickFreeView(loader, skillLevel,
+                            freeViewTargetState.CanExamine);
+                        UpdateFreeViewPartInspector(freeViewPart);
+                        InspectionPresentationSystem.UpdateFreeView(
+                            freeViewHover, freeViewTargetState, skillLevel);
+                        if (InspectionInputSystem.
+                                IsUnavailableSkillNoticeActive)
+                            InspectionPresentationSystem.ShowUnavailableSkill();
+                        return;
+                    }
+
+                    ClearFreeViewPartInspector();
                     InspectionVisualSystem.EnsureInitialized(raycast,
                         skillLevel);
                     if (!InspectionVisualSystem.IsActive) {
@@ -166,6 +228,341 @@ namespace Cms21GameplayPlus
                 }
             }
 
+            private static void UpdateFreeViewPartInspector(PartScript part)
+            {
+                if (part == freeViewPartInspectorPart) {
+                    if (IsValidUnityObject(part)) {
+                        GameScript game = GameScript.Get();
+                        SetFreeViewPartMouseOver(part, true);
+                        if (game != null)
+                            SetFreeViewMouseOver(game, part);
+                        ShowFreeViewPartInspector(part);
+                    }
+                    return;
+                }
+
+                ClearFreeViewPartInspector();
+                if (!IsValidUnityObject(part))
+                    return;
+
+                freeViewPartInspectorPart = part;
+                try {
+                    GameScript game = GameScript.Get();
+                    SetFreeViewPartMouseOver(part, true);
+                    if (game != null)
+                        SetFreeViewMouseOver(game, part);
+                    ShowFreeViewPartInspector(part);
+                } catch {
+                    ClearFreeViewPartInspector();
+                }
+            }
+
+            private static void ShowFreeViewPartInspector(PartScript part)
+            {
+                try {
+                    UIManager ui = UIManager.Get();
+                    if (ui == null)
+                        return;
+                    object inspector = EnsureFreeViewPartInspector(ui);
+                    if (inspector == null ||
+                        Time.frameCount < freeViewPartInspectorReadyFrame)
+                        return;
+                    ui.UpdatePartInspector(part);
+                    InvokeNoArgs(inspector, "Show");
+                } catch {
+                }
+            }
+
+            private static void CaptureFreeViewPartInspectorTemplate()
+            {
+                if (!GlobalState.IsGarageSceneActive ||
+                    IsValidUnityObject(freeViewPartInspectorTemplate))
+                    return;
+
+                try {
+                    UIManager ui = UIManager.Get();
+                    object inspector = ui != null ?
+                        ReadMember(ui, "PartInspector") : null;
+                    Component component = inspector as Component;
+                    UnhollowerBaseLib.Il2CppObjectBase nativeInspector =
+                        inspector as UnhollowerBaseLib.Il2CppObjectBase;
+                    if (!IsValidUnityObject(component) ||
+                        nativeInspector == null)
+                        return;
+
+                    GameObject source = component.gameObject;
+                    RectTransform sourceRect =
+                        source.GetComponent<RectTransform>();
+                    if (!IsValidUnityObject(source) ||
+                        !IsValidUnityObject(sourceRect))
+                        return;
+
+                    GameObject template = GameObject.Instantiate(source);
+                    if (!IsValidUnityObject(template))
+                        return;
+                    template.name =
+                        "CMS21GameplayPlus_PartInspectorTemplate";
+                    template.SetActive(false);
+                    template.transform.SetParent(null, false);
+                    UnityEngine.Object.DontDestroyOnLoad(template);
+
+                    freeViewPartInspectorType = inspector.GetType();
+                    freeViewPartInspectorClass = UnhollowerBaseLib.IL2CPP.
+                        il2cpp_object_get_class(nativeInspector.Pointer);
+                    freeViewPartInspectorAnchorMin = sourceRect.anchorMin;
+                    freeViewPartInspectorAnchorMax = sourceRect.anchorMax;
+                    freeViewPartInspectorAnchoredPosition =
+                        sourceRect.anchoredPosition3D;
+                    freeViewPartInspectorSizeDelta = sourceRect.sizeDelta;
+                    freeViewPartInspectorPivot = sourceRect.pivot;
+                    freeViewPartInspectorScale = sourceRect.localScale;
+                    freeViewPartInspectorRotation = sourceRect.localRotation;
+                    freeViewPartInspectorTemplate = template;
+                } catch {
+                }
+            }
+
+            private static object EnsureFreeViewPartInspector(UIManager ui)
+            {
+                object inspector = ReadMember(ui, "PartInspector");
+                UnityEngine.Object inspectorObject =
+                    inspector as UnityEngine.Object;
+                if (IsValidUnityObject(inspectorObject)) {
+                    if (GlobalState.IsGarageSceneActive)
+                        CaptureFreeViewPartInspectorTemplate();
+                    return inspector;
+                }
+
+                if (!IsValidUnityObject(freeViewPartInspectorTemplate) ||
+                    freeViewPartInspectorType == null ||
+                    freeViewPartInspectorClass == System.IntPtr.Zero)
+                    return null;
+
+                Component infoWindow = ReadMember(ui, "InfoWindow") as Component;
+                Transform parent = IsValidUnityObject(infoWindow) ?
+                    infoWindow.transform.parent : null;
+                if (!IsValidUnityObject(parent))
+                    return null;
+
+                GameObject clone = null;
+                try {
+                    clone = GameObject.Instantiate(
+                        freeViewPartInspectorTemplate, parent);
+                    if (!IsValidUnityObject(clone))
+                        return null;
+                    clone.name = "PartInspector";
+                    ApplyFreeViewPartInspectorLayout(clone);
+
+                    inspector = CreateFreeViewPartInspectorWrapper(clone);
+                    if (inspector == null ||
+                        !WriteMember(ui, "PartInspector", inspector)) {
+                        UnityEngine.Object.Destroy(clone);
+                        return null;
+                    }
+                    clone.SetActive(true);
+                    freeViewPartInspectorReadyFrame = Time.frameCount + 1;
+                    return inspector;
+                } catch {
+                    if (IsValidUnityObject(clone))
+                        UnityEngine.Object.Destroy(clone);
+                    return null;
+                }
+            }
+
+            private static void ApplyFreeViewPartInspectorLayout(
+                GameObject gameObject)
+            {
+                RectTransform rect = gameObject.GetComponent<RectTransform>();
+                if (!IsValidUnityObject(rect))
+                    return;
+                rect.anchorMin = freeViewPartInspectorAnchorMin;
+                rect.anchorMax = freeViewPartInspectorAnchorMax;
+                rect.anchoredPosition3D =
+                    freeViewPartInspectorAnchoredPosition;
+                rect.sizeDelta = freeViewPartInspectorSizeDelta;
+                rect.pivot = freeViewPartInspectorPivot;
+                rect.localScale = freeViewPartInspectorScale;
+                rect.localRotation = freeViewPartInspectorRotation;
+                rect.SetAsLastSibling();
+            }
+
+            private static object CreateFreeViewPartInspectorWrapper(
+                GameObject root)
+            {
+                try {
+                    UnhollowerBaseLib.Il2CppReferenceArray<UnityEngine.Object>
+                        components = Resources.FindObjectsOfTypeAll(
+                            UnhollowerRuntimeLib.Il2CppType.Of<Component>());
+                    if (components == null)
+                        return null;
+
+                    for (int index = 0; index < components.Length; index++) {
+                        UnityEngine.Object raw = components[index];
+                        Component component = raw != null ?
+                            raw.TryCast<Component>() : null;
+                        if (!IsValidUnityObject(component) ||
+                            component.gameObject != root)
+                            continue;
+
+                        UnhollowerBaseLib.Il2CppObjectBase nativeComponent =
+                            component as UnhollowerBaseLib.Il2CppObjectBase;
+                        if (nativeComponent == null ||
+                            UnhollowerBaseLib.IL2CPP.il2cpp_object_get_class(
+                                nativeComponent.Pointer) !=
+                                    freeViewPartInspectorClass)
+                            continue;
+
+                        return System.Activator.CreateInstance(
+                            freeViewPartInspectorType,
+                            new object[] { nativeComponent.Pointer });
+                    }
+                } catch {
+                }
+                return null;
+            }
+
+            private static void CaptureFreeViewEntryPartVisuals(
+                CarLoader loader)
+            {
+                PartScript[] parts;
+                try {
+                    Transform root = loader.GetRootTransform();
+                    if (!IsValidUnityObject(root))
+                        return;
+                    parts = root.GetComponentsInChildren<PartScript>(true);
+                } catch {
+                    return;
+                }
+
+                for (int index = 0; index < parts.Length; index++) {
+                    PartScript part = parts[index];
+                    if (!IsValidUnityObject(part) || IsUnmountedPart(part))
+                        continue;
+                    int partId;
+                    if (TryGetInstanceId(part, out partId))
+                        CaptureInspectionSystemsOverlayPartState(
+                            part, partId);
+                }
+            }
+
+            private static PartScript ResolveFreeViewPart(Raycast raycast,
+                CarLoader loader)
+            {
+                if (raycast == null || !IsValidUnityObject(loader))
+                    return null;
+
+                Camera camera = IsValidUnityObject(bodySelectionCamera) ?
+                    bodySelectionCamera : Camera.main;
+                if (!IsValidUnityObject(camera))
+                    return null;
+                bodySelectionCamera = camera;
+
+                Transform root;
+                try {
+                    root = loader.GetRootTransform();
+                } catch {
+                    root = loader.transform;
+                }
+                if (!IsValidUnityObject(root))
+                    return null;
+
+                Ray ray = camera.ScreenPointToRay(Input.mousePosition);
+                RaycastHit[] hits = Physics.RaycastAll(ray,
+                    InspectionPointerRayDistance, ~0);
+                PartScript result = null;
+                float nearestDistance = float.MaxValue;
+                for (int index = 0; index < hits.Length; index++) {
+                    RaycastHit hit = hits[index];
+                    Transform hitTransform = hit.transform;
+                    if (!IsValidUnityObject(hitTransform) ||
+                        (hitTransform != root && !hitTransform.IsChildOf(root)))
+                        continue;
+
+                    PartScript direct =
+                        hitTransform.GetComponent<PartScript>();
+                    PartScript part = IsValidUnityObject(direct) ? direct :
+                        hitTransform.GetComponentInParent<PartScript>();
+                    if (!IsValidUnityObject(part))
+                        continue;
+
+                    bool unmounted = IsUnmountedPart(part);
+                    if (unmounted || hit.distance >= nearestDistance)
+                        continue;
+
+                    result = part;
+                    nearestDistance = hit.distance;
+                }
+                return result;
+            }
+
+            private static void ClearFreeViewPartInspector()
+            {
+                if (IsValidUnityObject(freeViewPartHighlighter))
+                    SetFreeViewHighlighter(freeViewPartHighlighter, false);
+                freeViewPartHighlighter = null;
+
+                PartScript part = freeViewPartInspectorPart;
+                freeViewPartInspectorPart = null;
+                if (IsValidUnityObject(part)) {
+                    try {
+                        part.SetMouseOver(false);
+                    } catch {
+                    }
+                }
+                GameScript game = GameScript.Get();
+                if (game != null)
+                    game.SetPartMouseOver(null);
+                UIManager ui = UIManager.Get();
+                if (ui != null)
+                    InvokeNoArgs(ReadMember(ui, "PartInspector"), "Hide");
+            }
+
+            private static void SetFreeViewMouseOver(GameScript game,
+                PartScript part)
+            {
+                game.SetPartMouseOver(part);
+                if (!IsValidUnityObject(freeViewPartHighlighter)) {
+                    Highlighter highlighter =
+                        part.GetComponent<Highlighter>();
+                    freeViewPartHighlighter =
+                        IsValidUnityObject(highlighter) ? highlighter : null;
+                }
+                if (IsValidUnityObject(freeViewPartHighlighter))
+                    SetFreeViewHighlighter(freeViewPartHighlighter, true);
+            }
+
+            private static System.Reflection.MethodInfo
+                ResolveFreeViewHighlighterMethod(string name,
+                    System.Type[] parameterTypes)
+            {
+                return typeof(Highlighter).GetMethod(name,
+                    System.Reflection.BindingFlags.Public |
+                    System.Reflection.BindingFlags.NonPublic |
+                    System.Reflection.BindingFlags.Instance,
+                    null, parameterTypes, null);
+            }
+
+            private static void SetFreeViewHighlighter(Highlighter highlighter,
+                bool enabled)
+            {
+                try {
+                    System.Reflection.MethodInfo method = enabled ?
+                        freeViewHighlighterOnMethod :
+                        freeViewHighlighterOffMethod;
+                    if (method == null)
+                        return;
+                    method.Invoke(highlighter, enabled ?
+                        freeViewHighlighterOnArguments : null);
+                } catch {
+                }
+            }
+
+            private static void SetFreeViewPartMouseOver(PartScript part,
+                bool mouseOver)
+            {
+                part.SetMouseOver(mouseOver);
+            }
+
             private static void RequestFailSafeExit()
             {
                 failSafeExitPending = true;
@@ -188,10 +585,12 @@ namespace Cms21GameplayPlus
                     return;
                 }
 
+                blockBodyDisassemblyUntilMouseOverClear = true;
                 GameScript game = GameScript.Get();
                 if (game != null)
                     InvokeNoArgs(game, "SetIOMouseOverNull");
-                blockBodyDisassemblyUntilMouseOverClear = true;
+                else
+                    blockBodyDisassemblyUntilMouseOverClear = false;
                 if (mode.GetCurrentMode() != gameMode.Garage)
                     mode.SetCurrentMode(gameMode.Garage);
             }
@@ -248,39 +647,49 @@ namespace Cms21GameplayPlus
                     proximityEntryRangeGraceActive = false;
                 float exitDistance = proximityEntryRangeGraceActive ?
                     proximityEntryExitDistance : proximityExitDistance;
-                return distance > exitDistance ||
-                    IsOutsideInspectionViewport(camera);
+                bool outsideDistance = distance > exitDistance;
+                bool outsideViewport = IsOutsideInspectionViewport(camera);
+                return outsideDistance || outsideViewport;
             }
 
             private static bool IsOutsideInspectionViewport(Camera camera)
             {
+                Vector3 toCar = proximityRoot.TransformPoint(
+                    proximityLocalBounds.center) - camera.transform.position;
+                toCar.y = 0f;
+                Vector3 forward = camera.transform.forward;
+                forward.y = 0f;
+                if (toCar.sqrMagnitude > 0.01f &&
+                    forward.sqrMagnitude > 0.01f &&
+                    Vector3.Dot(forward.normalized, toCar.normalized) < -0.5f)
+                    return true;
+
                 Vector3 min = proximityLocalBounds.min;
                 Vector3 max = proximityLocalBounds.max;
-                int visibleCount = 0;
+                Bounds worldBounds = new Bounds();
+                bool hasBounds = false;
 
-                for (int x = 0; x < ViewportSampleX; x++) {
-                    float tx = (x + 0.5f) / ViewportSampleX;
-                    for (int y = 0; y < ViewportSampleY; y++) {
-                        float ty = (y + 0.5f) / ViewportSampleY;
-                        for (int z = 0; z < ViewportSampleZ; z++) {
-                            float tz = (z + 0.5f) / ViewportSampleZ;
-                            Vector3 local = new Vector3(
-                                Mathf.Lerp(min.x, max.x, tx),
-                                Mathf.Lerp(min.y, max.y, ty),
-                                Mathf.Lerp(min.z, max.z, tz));
-                            Vector3 viewport = camera.WorldToViewportPoint(
-                                proximityRoot.TransformPoint(local));
-                            if (viewport.z > 0f && viewport.x >= 0f &&
-                                viewport.x <= 1f && viewport.y >= 0f &&
-                                viewport.y <= 1f &&
-                                ++visibleCount >
-                                    MinimumVisibleViewportSamples)
-                                return false;
+                for (int x = 0; x < 2; x++) {
+                    for (int y = 0; y < 2; y++) {
+                        for (int z = 0; z < 2; z++) {
+                            Vector3 world = proximityRoot.TransformPoint(
+                                new Vector3(x == 0 ? min.x : max.x,
+                                    y == 0 ? min.y : max.y,
+                                    z == 0 ? min.z : max.z));
+                            if (!hasBounds) {
+                                worldBounds = new Bounds(world, Vector3.zero);
+                                hasBounds = true;
+                            } else {
+                                worldBounds.Encapsulate(world);
+                            }
                         }
                     }
                 }
 
-                return true;
+                GeometryUtility.CalculateFrustumPlanes(camera,
+                    proximityFrustumPlanes);
+                return !GeometryUtility.TestPlanesAABB(proximityFrustumPlanes,
+                    worldBounds);
             }
 
             private static bool EnsureProximity(CarLoader loader)
@@ -381,10 +790,11 @@ namespace Cms21GameplayPlus
 
             private static void BeginSession()
             {
+                ClearFreeViewPartInspector();
                 failSafeExitPending = false;
                 lastTickFrame = -1;
                 ResetProximity();
-                InspectionInputSystem.Reset();
+                InspectionInputSystem.Reset(true);
                 InspectionVisualSystem.Exit();
                 BodyPartsCache.Clear();
                 BodyHighlightTargetsCache.Clear();
@@ -402,12 +812,12 @@ namespace Cms21GameplayPlus
                 HideNativeExamineHint();
                 InspectionUiSystem.OnEnter();
                 InspectionPresentationSystem.Clear();
-                int skillLevel = GetInspectionSkillLevel();
                 InspectionVisualSystem.ClearHover();
             }
 
             private static void EndSession()
             {
+                ClearFreeViewPartInspector();
                 lastTickFrame = -1;
                 ResetProximity();
                 InspectionInputSystem.Reset();
@@ -418,4 +828,5 @@ namespace Cms21GameplayPlus
             }
         }
     }
+
 }
