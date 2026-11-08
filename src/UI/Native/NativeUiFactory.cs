@@ -2669,6 +2669,14 @@ namespace Cms21GameplayPlus
             owner.descriptions = reduced;
         }
 
+        internal static string FormatNativeHintAccentSuffix(string baseText,
+            string suffix)
+        {
+            return (baseText ?? string.Empty) + " <color=#" +
+                ColorToHtmlRgba(HintHoverColor) + ">[" +
+                (suffix ?? string.Empty) + "]</color>";
+        }
+
         internal static void ApplyNativeHoldSuffix(FooterHintHandle handle,
             string baseText, string holdText)
         {

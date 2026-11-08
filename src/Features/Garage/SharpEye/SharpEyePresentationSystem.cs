@@ -27,7 +27,10 @@ namespace Cms21GameplayPlus
                 }
 
                 if (hover.IsBody && IsValidUnityObject(hover.Loader)) {
-                    SetMouseOverDescription(GetBodyDisplayName());
+                    SetMouseOverDescription(hover.BodySlot != null &&
+                        !string.IsNullOrEmpty(hover.BodySlot.Id) ?
+                            GetPartDisplayName(hover.BodySlot.Id) :
+                            GetBodyDisplayName());
                     SetInspectionIndicator(IsValidUnityObject(hover.Body) ?
                             (UnityEngine.Object)hover.Body : hover.Loader,
                         targetState.Examined, targetState.Available);

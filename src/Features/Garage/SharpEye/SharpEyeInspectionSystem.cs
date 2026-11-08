@@ -50,11 +50,19 @@ namespace Cms21GameplayPlus
                 BodyPassState bodyState = GetBodyPassState(hover.Loader);
                 if (bodyState == null || bodyState.Total <= 0)
                     return result;
-                result.Available = bodyState.Total;
-                result.Full = bodyState.Total;
-                result.Examined = System.Math.Min(result.Available,
-                    bodyState.ExaminedSlots.Count);
-                result.Completed = result.Examined >= result.Available;
+                if (InspectionInputSystem.IsBodyViewActive) {
+                    GetBodyGroupProgress(hover.Loader,
+                        InspectionInputSystem.IsInteriorViewActive,
+                        out result.Examined, out result.Available);
+                    result.Full = result.Available;
+                } else {
+                    result.Available = bodyState.Total;
+                    result.Full = bodyState.Total;
+                    result.Examined = System.Math.Min(result.Available,
+                        bodyState.ExaminedSlots.Count);
+                }
+                result.Completed = result.Available > 0 &&
+                    result.Examined >= result.Available;
                 return result;
             }
 
@@ -79,16 +87,17 @@ namespace Cms21GameplayPlus
             }
 
             internal static bool UpdateExamineHold(InspectionHoverState hover,
-                bool includeMissingParts)
+                bool includeMissingParts, bool isFirstStep)
             {
                 if (hover.IsBody && IsValidUnityObject(hover.Loader))
-                    return includeMissingParts &&
-                        UpdateBodyHold(hover.Loader, true);
+                    return includeMissingParts && UpdateBodyHold(hover.Loader,
+                        isFirstStep ? hover.BodySlot : null, true);
                 if (!IsValidUnityObject(hover.System))
                     return false;
                 SystemPassState state = GetSystemPassState(hover.System);
                 return state != null && UpdateManualCustomHold(
-                    hover.System, state, includeMissingParts);
+                    hover.System, state,
+                    isFirstStep ? hover.Part : null, includeMissingParts);
             }
 
             internal static void CancelExamineHold(InspectionHoverState hover)

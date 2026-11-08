@@ -13,8 +13,17 @@ namespace Cms21GameplayPlus
         private static class InspectionInputSystem
         {
             private static InspectionHoverState activeExamineHover;
+            private static bool isFirstExamineStep;
             private static bool examineHeld;
             private static bool freeViewActive;
+            internal enum SharpEyeView
+            {
+                Mechanisms,
+                Body,
+                Interior
+            }
+
+            private static SharpEyeView activeView;
             private static float unavailableSkillNoticeUntil;
 
             internal static bool IsExamineHeld
@@ -25,6 +34,21 @@ namespace Cms21GameplayPlus
             internal static bool IsFreeViewActive
             {
                 get { return freeViewActive; }
+            }
+
+            internal static bool IsBodyViewActive
+            {
+                get { return activeView != SharpEyeView.Mechanisms; }
+            }
+
+            internal static bool IsInteriorViewActive
+            {
+                get { return activeView == SharpEyeView.Interior; }
+            }
+
+            internal static SharpEyeView ActiveView
+            {
+                get { return activeView; }
             }
 
             internal static bool IsUnavailableSkillNoticeActive
@@ -45,6 +69,23 @@ namespace Cms21GameplayPlus
 
                 unavailableSkillNoticeUntil = 0f;
                 freeViewActive = !freeViewActive;
+                if (!freeViewActive)
+                    activeView = SharpEyeView.Mechanisms;
+                examineHeld = false;
+                CancelActiveExamineHold();
+                ResetShoppingListHoldState();
+                SetSharpEyeCursorFill(0f);
+                PlaySwitchModeSound();
+            }
+
+            internal static void UpdateSharpEyeViewToggle(int skillLevel)
+            {
+                if (skillLevel <= 0 || !Input.GetKeyDown(KeyCode.Tab))
+                    return;
+                activeView = activeView == SharpEyeView.Mechanisms ?
+                    SharpEyeView.Body :
+                    (activeView == SharpEyeView.Body ?
+                        SharpEyeView.Interior : SharpEyeView.Mechanisms);
                 examineHeld = false;
                 CancelActiveExamineHold();
                 ResetShoppingListHoldState();
@@ -63,7 +104,7 @@ namespace Cms21GameplayPlus
                     return false;
                 }
 
-                if (Input.GetKeyDown(KeyCode.Tab))
+                if (Input.GetKeyDown(KeyCode.T))
                     InspectionUiSystem.ToggleSystemTable();
 
                 CarLoader loader = IsValidUnityObject(hover.Loader) ?
@@ -76,6 +117,8 @@ namespace Cms21GameplayPlus
                 InspectionTargetState targetState, int skillLevel)
             {
                 examineHeld = Input.GetMouseButton(0);
+                if (skillLevel > 0 && Input.GetKeyDown(KeyCode.T))
+                    InspectionUiSystem.ToggleSystemTable();
                 UpdateShoppingListInput(hover.Loader, false);
                 if (skillLevel <= 0) {
                     CancelActiveExamineHold();
@@ -88,6 +131,7 @@ namespace Cms21GameplayPlus
             {
                 examineHeld = false;
                 freeViewActive = startFreeView;
+                activeView = SharpEyeView.Mechanisms;
                 unavailableSkillNoticeUntil = 0f;
                 CancelActiveExamineHold();
                 ResetShoppingListHoldState();
@@ -96,25 +140,36 @@ namespace Cms21GameplayPlus
             private static bool UpdateExamineInput(InspectionHoverState hover,
                 InspectionTargetState targetState, bool includeMissingParts)
             {
-                if (!IsValidUnityObject(activeExamineHover.Current))
-                    activeExamineHover = new InspectionHoverState();
-                UnityEngine.Object target = hover.Current;
-                if (!IsValidUnityObject(target)) {
+                if (!examineHeld) {
                     CancelActiveExamineHold();
                     return false;
                 }
-                if (activeExamineHover.Current != target) {
-                    CancelActiveExamineHold();
+                if (!IsValidUnityObject(activeExamineHover.Current)) {
+                    if (!IsValidUnityObject(hover.Current))
+                        return false;
                     activeExamineHover = hover;
+                    isFirstExamineStep = true;
                 }
 
-                if (!examineHeld || !targetState.CanExamine) {
-                    InspectionProcessSystem.CancelExamineHold(hover);
+                InspectionTargetState heldState =
+                    activeExamineHover.Current == hover.Current ? targetState :
+                    (includeMissingParts ?
+                        InspectionProcessSystem.GetTargetState(
+                            activeExamineHover, GetInspectionSkillLevel()) :
+                        InspectionProcessSystem.GetFreeViewTargetState(
+                            activeExamineHover, GetInspectionSkillLevel()));
+                if (!heldState.CanExamine) {
+                    InspectionProcessSystem.CancelExamineHold(
+                        activeExamineHover);
                     return false;
                 }
 
-                return InspectionProcessSystem.UpdateExamineHold(hover,
-                    includeMissingParts);
+                bool examined = InspectionProcessSystem.UpdateExamineHold(
+                    activeExamineHover, includeMissingParts,
+                    isFirstExamineStep);
+                if (examined)
+                    isFirstExamineStep = false;
+                return examined;
             }
 
             private static void CancelActiveExamineHold()
@@ -123,6 +178,7 @@ namespace Cms21GameplayPlus
                     InspectionProcessSystem.CancelExamineHold(
                         activeExamineHover);
                 activeExamineHover = new InspectionHoverState();
+                isFirstExamineStep = false;
             }
 
             private static void UpdateShoppingListInput(CarLoader loader,

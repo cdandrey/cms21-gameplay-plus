@@ -16,6 +16,7 @@ namespace Cms21GameplayPlus
             internal InteractiveObject System;
             internal InteractiveObject Body;
             internal BodyPartSlot BodySlot;
+            internal PartScript Part;
 
             internal UnityEngine.Object Current
             {
@@ -49,6 +50,17 @@ namespace Cms21GameplayPlus
                 }
 
                 Vector3 mousePosition = Input.mousePosition;
+                if (InspectionInputSystem.IsBodyViewActive) {
+                    InteractiveObject body;
+                    BodyPartSlot bodySlot;
+                    if (TryGetBodySelectionHit(raycast, state.Loader,
+                            mousePosition, out body, out bodySlot)) {
+                        state.Body = body;
+                        state.BodySlot = bodySlot;
+                    }
+                    return state;
+                }
+
                 Transform hitTransform =
                     GetInspectionOverlayPointerHitTransform(mousePosition);
                 InteractiveObject system =
@@ -61,17 +73,17 @@ namespace Cms21GameplayPlus
                         out examined, out available, out full);
                     if (available > 0 && UsesSharpEyeInspection(system)) {
                         state.System = system;
+                        if (IsValidUnityObject(hitTransform)) {
+                            try {
+                                state.Part = hitTransform.
+                                    GetComponentInParent<PartScript>();
+                            } catch {
+                            }
+                        }
                         return state;
                     }
                 }
 
-                InteractiveObject body;
-                BodyPartSlot bodySlot;
-                if (TryGetBodySelectionHit(raycast, state.Loader,
-                        mousePosition, out body, out bodySlot)) {
-                    state.Body = body;
-                    state.BodySlot = bodySlot;
-                }
                 return state;
             }
 
@@ -84,6 +96,7 @@ namespace Cms21GameplayPlus
                     return state;
 
                 state.System = FindInspectionSystemForPart(loader, part);
+                state.Part = part;
                 return state;
             }
         }

@@ -188,6 +188,7 @@ namespace Cms21GameplayPlus
                     }
 
                     ClearFreeViewPartInspector();
+                    InspectionInputSystem.UpdateSharpEyeViewToggle(skillLevel);
                     InspectionVisualSystem.EnsureInitialized(raycast,
                         skillLevel);
                     if (!InspectionVisualSystem.IsActive) {
@@ -542,7 +543,7 @@ namespace Cms21GameplayPlus
                     null, parameterTypes, null);
             }
 
-            private static void SetFreeViewHighlighter(Highlighter highlighter,
+            internal static void SetFreeViewHighlighter(Highlighter highlighter,
                 bool enabled)
             {
                 try {

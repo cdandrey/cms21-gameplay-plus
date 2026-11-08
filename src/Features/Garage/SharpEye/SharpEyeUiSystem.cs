@@ -18,6 +18,7 @@ namespace Cms21GameplayPlus
                     HideInspectionActionHints();
                     HideInspectionShowSystemsHint();
                     HideInspectionFreeViewHint();
+                    HideInspectionBodyViewHint();
                     if (inspectionSystemListVisible ||
                         inspectionSystemListPanel != null)
                         DestroyInspectionSystemList();
@@ -54,8 +55,11 @@ namespace Cms21GameplayPlus
                     SuppressInspectionFooterForHold();
                 else
                     RestoreInspectionFooterAfterHold();
-                HideInspectionShowSystemsHint();
-                DestroyInspectionSystemListPanel();
+                HideInspectionBodyViewHint();
+                if (skillLevel > 0)
+                    UpdateInspectionSystemListUi(loader);
+                else
+                    DestroyInspectionSystemList();
                 UpdateInspectionVehicleTitleUi(
                     IsValidUnityObject(loader) ? loader : null,
                     skillLevel);

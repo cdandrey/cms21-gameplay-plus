@@ -34,6 +34,7 @@ namespace Cms21GameplayPlus
             private const string OilDrainPlugPartId = "korek_spustowy_1";
 
             private static int activeSkillLevel = -1;
+            private static InspectionInputSystem.SharpEyeView activeView;
 
             internal static bool IsActive
             {
@@ -65,9 +66,12 @@ namespace Cms21GameplayPlus
                 int activeLoaderId;
                 bool activeLoaderValid = TryGetInstanceId(
                     inspectionSystemsOverlayLoader, out activeLoaderId);
+                InspectionInputSystem.SharpEyeView view =
+                    InspectionInputSystem.ActiveView;
+                bool bodyView = InspectionInputSystem.IsBodyViewActive;
                 if (inspectionSystemsOverlayActive && activeLoaderValid &&
                     activeLoaderId == loaderId &&
-                    activeSkillLevel == skillLevel)
+                    activeSkillLevel == skillLevel && activeView == view)
                     return;
 
                 if (inspectionSystemsOverlayActive &&
@@ -85,11 +89,17 @@ namespace Cms21GameplayPlus
                     BodyPassStates.Clear();
                     InspectionSystemsCache.Clear();
                     SystemNameCache.Clear();
+                } else if (inspectionSystemsOverlayActive) {
+                    Exit();
                 }
 
-                ShowInspectionSystemsOverlay(loader, skillLevel);
+                if (bodyView)
+                    ShowInspectionBodyOverlay(loader);
+                else
+                    ShowInspectionSystemsOverlay(loader, skillLevel);
                 activeSkillLevel = skillLevel;
-                if (skillLevel > 0)
+                activeView = view;
+                if (skillLevel > 0 && bodyView)
                     ShowBodyBaseHighlight(loader);
                 else
                     ClearBodyHighlight();
@@ -112,7 +122,6 @@ namespace Cms21GameplayPlus
                 }
 
                 if (IsValidUnityObject(hover.System)) {
-                    RestoreBodyBaseHighlight();
                     UpdateEmptySystemHighlight(hover.System,
                         targetState.Completed);
                     return;
@@ -120,17 +129,21 @@ namespace Cms21GameplayPlus
 
                 ClearEmptySystemHighlight();
                 if (hover.IsBody && IsValidUnityObject(hover.Loader)) {
-                    ShowBodyHover(hover.Loader, hover.Body, hover.BodySlot,
-                        targetState.Completed);
+                    BodyPartSlot slot = hover.BodySlot;
+                    if (slot == null && IsValidUnityObject(hover.Body))
+                        slot = GetBodySlotForTarget(hover.Loader, hover.Body);
+                    ShowBodyHover(hover.Loader, hover.Body, slot);
                     return;
                 }
-                RestoreBodyBaseHighlight();
+                if (InspectionInputSystem.IsBodyViewActive)
+                    RestoreBodyBaseHighlight();
             }
 
             internal static void ClearHover()
             {
                 ClearEmptySystemHighlight();
-                if (activeSkillLevel > 0 && inspectionSystemsOverlayActive)
+                if (activeSkillLevel > 0 && inspectionSystemsOverlayActive &&
+                    InspectionInputSystem.IsBodyViewActive)
                     RestoreBodyBaseHighlight();
                 else
                     ClearBodyHighlight();
@@ -140,6 +153,11 @@ namespace Cms21GameplayPlus
             {
                 if (!inspectionSystemsOverlayActive)
                     return;
+                if (InspectionInputSystem.IsBodyViewActive) {
+                    RefreshNativeBodyPreviewColors(
+                        inspectionSystemsOverlayLoader);
+                    return;
+                }
 
                 foreach (KeyValuePair<int, List<PartScript>> entry in
                     inspectionSystemsOverlayPreviewPartsBySystem) {
