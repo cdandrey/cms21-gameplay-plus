@@ -28,6 +28,27 @@ namespace Cms21GameplayPlus
         Level6 = 6,
     }
 
+    public enum PartTuningCreditCostLevel
+    {
+        Cheap,
+        Standard,
+        Expensive,
+    }
+
+    public enum PartTuningMaterialCostLevel
+    {
+        Low,
+        Medium,
+        High,
+    }
+
+    public enum PartTuningBonusLevel
+    {
+        Small,
+        Medium,
+        Large,
+    }
+
     public sealed class Settings
     {
         [Tomlet.Attributes.TomlInlineComment("Skip the part-repair minigame")]
@@ -52,6 +73,12 @@ namespace Cms21GameplayPlus
         public bool modifiedSharpEyeSkill = true;
         [Tomlet.Attributes.TomlInlineComment("Enable repair specializations and their part requirements")]
         public bool specializedRepairSkills = true;
+        [Tomlet.Attributes.TomlInlineComment("Credit cost for part tuning, based on the tuned and original part price difference")]
+        public PartTuningCreditCostLevel partTuningCreditCost = PartTuningCreditCostLevel.Cheap;
+        [Tomlet.Attributes.TomlInlineComment("Material cost for part tuning, as a percentage of its credit cost")]
+        public PartTuningMaterialCostLevel partTuningMaterialCost = PartTuningMaterialCostLevel.Medium;
+        [Tomlet.Attributes.TomlInlineComment("Quality and perfect part tuning bonus multipliers")]
+        public PartTuningBonusLevel partTuningBonusLevel = PartTuningBonusLevel.Small;
         [Tomlet.Attributes.TomlInlineComment("Split repairable parts between specialized garage repair stations")]
         public bool specializedRepairStations = true;
         [Tomlet.Attributes.TomlInlineComment("Walking-speed level used while specialized repair skills are enabled; Level0 keeps the native saved progression")]

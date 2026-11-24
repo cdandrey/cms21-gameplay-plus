@@ -33,6 +33,24 @@
       ]
     },
     {
+      "id": "PartTuningCreditCostLevel",
+      "ids": ["Cheap", "Standard", "Expensive"],
+      "en": ["Cheap", "Standard", "Expensive"],
+      "ru": ["Дёшево", "Средне", "Дорого"]
+    },
+    {
+      "id": "PartTuningMaterialCostLevel",
+      "ids": ["Low", "Medium", "High"],
+      "en": ["Low", "Medium", "High"],
+      "ru": ["Мало", "Средне", "Много"]
+    },
+    {
+      "id": "PartTuningBonusLevel",
+      "ids": ["Small", "Medium", "Large"],
+      "en": ["Small", "Medium", "Large"],
+      "ru": ["Небольшие", "Средние", "Большие"]
+    },
+    {
       "id": "WalkingSpeedLevel",
       "ids": [
         "Level0",
@@ -251,6 +269,45 @@
       "descriptionKey": "LOC_SettingSpecializedRepairSkillsDescription"
     },
     {
+      "id": "FID_PartTuningCreditCost",
+      "key": "partTuningCreditCost",
+      "group": "gameplay",
+      "type": "enum",
+      "enum": "PartTuningCreditCostLevel",
+      "default": "Cheap",
+      "applyMode": "immediate",
+      "order": 18,
+      "nameKey": "LOC_SettingPartTuningCreditCostName",
+      "descriptionKey": "LOC_SettingPartTuningCreditCostDescription",
+      "indicatorSwitchKey": "specializedRepairSkills"
+    },
+    {
+      "id": "FID_PartTuningMaterialCost",
+      "key": "partTuningMaterialCost",
+      "group": "gameplay",
+      "type": "enum",
+      "enum": "PartTuningMaterialCostLevel",
+      "default": "Medium",
+      "applyMode": "immediate",
+      "order": 19,
+      "nameKey": "LOC_SettingPartTuningMaterialCostName",
+      "descriptionKey": "LOC_SettingPartTuningMaterialCostDescription",
+      "indicatorSwitchKey": "specializedRepairSkills"
+    },
+    {
+      "id": "FID_PartTuningBonusLevel",
+      "key": "partTuningBonusLevel",
+      "group": "gameplay",
+      "type": "enum",
+      "enum": "PartTuningBonusLevel",
+      "default": "Small",
+      "applyMode": "immediate",
+      "order": 20,
+      "nameKey": "LOC_SettingPartTuningBonusLevelName",
+      "descriptionKey": "LOC_SettingPartTuningBonusLevelDescription",
+      "indicatorSwitchKey": "specializedRepairSkills"
+    },
+    {
       "id": "FID_SpecializedRepairStations",
       "key": "specializedRepairStations",
       "group": "gameplay",
@@ -378,6 +435,12 @@
       "LOC_SettingModifiedSharpEyeSkillDescription": "Enable the modified Sharp Eye mode, custom inspection progression and part specifications. Disable it to keep the native Sharp Eye behavior.",
       "LOC_SettingSpecializedRepairSkillsName": "Repair specializations",
       "LOC_SettingSpecializedRepairSkillsDescription": "Enable six independent repair specializations and apply specialization requirements from Repairability.cfg.",
+      "LOC_SettingPartTuningCreditCostName": "Part tuning credit cost",
+      "LOC_SettingPartTuningCreditCostDescription": "Cheap: 50%, standard: 100%, expensive: 200% of the price difference between the tuned and original parts.",
+      "LOC_SettingPartTuningMaterialCostName": "Part tuning material cost",
+      "LOC_SettingPartTuningMaterialCostDescription": "Low: 1%, medium: 5%, high: 10% of the tuning credit cost, rounded up to whole scraps.",
+      "LOC_SettingPartTuningBonusLevelName": "Part tuning bonuses",
+      "LOC_SettingPartTuningBonusLevelDescription": "Quality / perfect tuning: small x1.25 / x1.5, medium x1.5 / x2, large x2 / x3.",
       "LOC_SettingSpecializedRepairStationsName": "Specialized repair stations",
       "LOC_SettingSpecializedRepairStationsDescription": "Split repairable parts between specialized garage workstations using Repairability.cfg station groups.",
       "LOC_SettingWalkingSpeedLevelName": "Walking speed level",
@@ -430,6 +493,12 @@
       "LOC_SettingModifiedSharpEyeSkillDescription": "Включить модифицированный режим «Острый глаз», нашу механику осмотра и спецификацию деталей. При отключении используется штатное поведение навыка.",
       "LOC_SettingSpecializedRepairSkillsName": "Специализации ремонта",
       "LOC_SettingSpecializedRepairSkillsDescription": "Включить шесть независимых специализаций ремонта и требования к деталям из Repairability.cfg.",
+      "LOC_SettingPartTuningCreditCostName": "Стоимость тюнинга в кредитах",
+      "LOC_SettingPartTuningCreditCostDescription": "Дёшево: 50%, средне: 100%, дорого: 200% от разницы стоимости тюнингованной и обычной детали.",
+      "LOC_SettingPartTuningMaterialCostName": "Стоимость тюнинга в материалах",
+      "LOC_SettingPartTuningMaterialCostDescription": "Мало: 1%, средне: 5%, много: 10% от стоимости тюнинга в кредитах, с округлением вверх до целого.",
+      "LOC_SettingPartTuningBonusLevelName": "Бонусы уровня тюнинга",
+      "LOC_SettingPartTuningBonusLevelDescription": "Качественный / идеальный тюнинг: небольшие ×1,25 / ×1,5; средние ×1,5 / ×2; большие ×2 / ×3.",
       "LOC_SettingSpecializedRepairStationsName": "Специализированные ремонтные станции",
       "LOC_SettingSpecializedRepairStationsDescription": "Разделить ремонтируемые детали между специализированными рабочими местами гаража по группам Repairability.cfg.",
       "LOC_SettingWalkingSpeedLevelName": "Уровень скорости ходьбы",

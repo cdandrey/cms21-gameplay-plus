@@ -546,6 +546,67 @@ namespace Cms21GameplayPlus
                 "LOC_RepairSkill" + skill + "Name");
         }
 
+        internal static Sprite GetTuningRequirementIcon(string name)
+        {
+            for (int skill = 1; skill <= SkillCount; skill++) {
+                if (string.Equals(name, GetSkillDisplayName(skill),
+                        StringComparison.Ordinal))
+                    return LoadSkillSprite(SkillIndicatorPaths[skill - 1]);
+            }
+            UpgradeSystem upgradeSystem = GetUpgradeSystem();
+            string repairId = upgradeSystem != null
+                ? ResolveBaseRepairUpgradeId(upgradeSystem) : null;
+            if (string.IsNullOrEmpty(repairId))
+                return null;
+            Upgrade upgrade = FindUpgrade(
+                upgradeSystem.GetUpgrades(UpgradeType.Points), repairId);
+            int lastLevel = upgrade != null && upgrade.Cost != null
+                ? upgrade.Cost.Length - 1 : -1;
+            if (lastLevel < 0)
+                return null;
+            var allItems = Resources.FindObjectsOfTypeAll(
+                UnhollowerRuntimeLib.Il2CppType.Of<UpgradeItem>());
+            foreach (UnityEngine.Object obj in allItems) {
+                UpgradeItem item = obj != null ? obj.TryCast<UpgradeItem>() : null;
+                if (item == null || item.UpgradeID != repairId ||
+                    item.UpgradeLevel != lastLevel || item.icon == null)
+                    continue;
+                return item.icon.overrideSprite != null
+                    ? item.icon.overrideSprite : item.icon.sprite;
+            }
+            return null;
+        }
+
+        internal static string GetMissingTuningRequirements()
+        {
+            UpgradeSystem upgradeSystem = GetUpgradeSystem();
+            if (upgradeSystem == null)
+                return ModLocalization.Get("LOC_PartTuningSkillsUnavailable");
+
+            EnsureUpgrades(upgradeSystem);
+            List<string> requirements = new List<string>();
+            string repairId = ResolveBaseRepairUpgradeId(upgradeSystem);
+            Upgrade repairUpgrade = FindUpgrade(
+                upgradeSystem.GetUpgrades(UpgradeType.Points), repairId);
+            int lastLevel = repairUpgrade != null &&
+                repairUpgrade.Cost != null ? repairUpgrade.Cost.Length : 0;
+            if (lastLevel == 0)
+                requirements.Add(ModLocalization.Get(
+                    "LOC_PartTuningRestorerMax"));
+            else if (GetBaseRepairLevel(upgradeSystem) < lastLevel)
+                requirements.Add(string.Format(ModLocalization.Get(
+                    "LOC_RepairSkillRestorerRequirement"), lastLevel));
+
+            for (int skill = 1; skill <= SkillCount; skill++) {
+                if (!IsSkillUnlocked(upgradeSystem, skill))
+                    requirements.Add(GetSkillDisplayName(skill));
+            }
+            if (!IsEnabled)
+                requirements.Insert(0,
+                    ModLocalization.Get("LOC_PartTuningEnableSkills"));
+            return string.Join("\n", requirements.ToArray());
+        }
+
         private static UpgradeSystem GetUpgradeSystem()
         {
             GameManager manager = GlobalState.GameManager;
@@ -839,7 +900,7 @@ namespace Cms21GameplayPlus
             return SkillSprites;
         }
 
-        private static Sprite LoadSkillSprite(string path)
+        internal static Sprite LoadSkillSprite(string path)
         {
             try {
                 if (!File.Exists(path))
@@ -975,6 +1036,7 @@ namespace Cms21GameplayPlus
 
             RepairSkillsFeature.InvalidateRepairCapabilityCache();
             RepairSkillsFeature.RefreshSkillStatesAfterUnlock();
+            PartTuningFeature.OnRepairSkillsChanged();
         }
     }
 

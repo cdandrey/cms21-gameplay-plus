@@ -215,7 +215,9 @@ namespace Cms21GameplayPlus
                 string language = GameSettings.LanguageSettings;
                 if (!string.IsNullOrWhiteSpace(language))
                     return IsRussianLanguageName(language);
-            } catch {
+            } catch (Exception exception) {
+                ModLogger.Log("[Localization] Failed to detect game language: " +
+                    exception, Types.LoggingLevels.Error);
             }
             return Application.systemLanguage == SystemLanguage.Russian;
         }

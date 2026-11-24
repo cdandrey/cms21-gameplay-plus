@@ -17,6 +17,13 @@ namespace Cms21GameplayPlus
     {
         public bool enabled = true;
         public RepairabilityFileGroup[] Group;
+        public TuningVariantFileGroup[] TuningVariant;
+    }
+
+    public sealed class TuningVariantFileGroup
+    {
+        public string baseID = "";
+        public string[] partIDs;
     }
 
     public sealed class RepairabilityFileGroup
@@ -78,6 +85,40 @@ namespace Cms21GameplayPlus
             new Dictionary<string, int>(StringComparer.Ordinal);
         private static readonly Dictionary<string, RepairStation> RepairStations =
             new Dictionary<string, RepairStation>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, string[]> TuningVariants =
+            new Dictionary<string, string[]>(StringComparer.Ordinal);
+
+        internal static string[] GetTuningVariants(string baseID)
+        {
+            return !string.IsNullOrEmpty(baseID) &&
+                TuningVariants.TryGetValue(baseID, out string[] variants)
+                    ? variants : null;
+        }
+
+        internal static bool IsConfiguredTuningVariant(string baseID, string id)
+        {
+            string[] variants = GetTuningVariants(baseID);
+            if (variants == null)
+                return false;
+            foreach (string candidate in variants) {
+                if (string.Equals(candidate, id, StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        private static void BuildTuningVariants(RepairabilityFileConfig config)
+        {
+            TuningVariants.Clear();
+            if (config == null || config.TuningVariant == null)
+                return;
+            foreach (TuningVariantFileGroup group in config.TuningVariant) {
+                if (group == null || string.IsNullOrEmpty(group.baseID) ||
+                    group.partIDs == null || group.partIDs.Length == 0)
+                    continue;
+                TuningVariants[group.baseID] = group.partIDs;
+            }
+        }
 
         public static bool CustomRepairabilityActive { get; private set; }
         internal static bool RepairStationRoutingActive { get; private set; }
@@ -298,30 +339,21 @@ namespace Cms21GameplayPlus
                 BuildRequirementDefinitions(config,
                     out duplicateFunctionalAssignments, out invalidGroups);
             List<string> missingExamples = new List<string>();
-            int modified = 0;
-            int unchanged = 0;
-            int missing = 0;
 
             foreach (KeyValuePair<string, PartRequirementDefinition> item in
                 definitions) {
                 PartProperty property;
                 if (!TryGetPartProperty(inventory, item.Key, missingExamples,
-                        out property)) {
-                    missing++;
+                        out property))
                     continue;
-                }
 
                 int defaultLevel = NormalizeRepairLevel(property.RepairGroup);
                 int repairLevel = applyConfiguredRepairLevels
                     ? ResolveRepairLevel(item.Value, defaultLevel)
                     : defaultLevel;
                 if (applyConfiguredRepairLevels &&
-                    property.RepairGroup != repairLevel) {
+                    property.RepairGroup != repairLevel)
                     property.RepairGroup = repairLevel;
-                    modified++;
-                } else {
-                    unchanged++;
-                }
 
                 int requirements = GetRepairLevelRequirementMask(repairLevel) |
                     (item.Value.Specializations & SpecializationMask);
@@ -341,9 +373,6 @@ namespace Cms21GameplayPlus
                     " functional groups have invalid repairGroup values.",
                     Types.LoggingLevels.Warning);
             }
-            ModLogger.Log("[Repairability] Requirements cached: parts=" +
-                RepairRequirements.Count + ", modified=" + modified +
-                ", unchanged=" + unchanged + ", missing=" + missing + ".");
             if (missingExamples.Count > 0) {
                 ModLogger.Log("[Repairability] First missing IDs: " +
                     string.Join(", ", missingExamples.ToArray()),
@@ -548,6 +577,7 @@ namespace Cms21GameplayPlus
             }
 
             BuildRepairStations(config);
+            BuildTuningVariants(config);
 
             bool applyConfiguredRepairLevels =
                 Main.SettingsEntry.Value.modifyRepairGroups &&

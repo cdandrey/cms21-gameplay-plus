@@ -109,6 +109,30 @@ lock state and missing-requirement text. It exposes the part's required speciali
 paths and current restoration availability for optional CMS21 UI+ presentation. Missing-requirement
 lock text remains owned by Gameplay+.
 
+#### Part tuning at the scrap workbench
+
+The scrap workbench has a third **Part tuning** tab alongside the native scrapping and scrap-upgrade
+pages. The tab is available when `specializedRepairSkills` is enabled, all six repair
+specializations have been unlocked, and Restorer has reached level 6. Until then, the tab shows
+which requirements are missing.
+
+Part tuning accepts eligible 100%-condition untuned inventory parts for which a tuned variant is
+available. The part remains in the inventory until the minigame is completed; successful tuning
+replaces it with the chosen tuned variant. The standalone minigame has 20 segments with randomly
+placed quality (green) and perfect (blue) bonus zones. Stopping on an ordinary segment gives the
+base tuned-part bonus; stopping on a quality or perfect segment multiplies that bonus according to
+`partTuningBonusLevel`. With multiple tuned variants, the arrows select which variant to create.
+
+The credit cost is based on the positive price difference between the tuned and original parts.
+`partTuningCreditCost` sets the factor to 0.5 / 1 / 2. Material cost is calculated as a percentage
+of that credit cost, controlled by `partTuningMaterialCost` (1% / 5% / 10%). Both costs are rounded
+up to whole units and have a minimum of 1. The preview and actual payment use the same rules.
+
+The base bonus is unchanged for an ordinary result (x1). Quality and perfect results use the
+multipliers configured by `partTuningBonusLevel`. These multipliers apply to the tuned-part bonus,
+not to the price or material cost. The new settings are loaded when configuration is reloaded after
+returning from the Mods menu to gameplay (or after restarting the game).
+
 #### Repairability classification policy
 
 The custom table is intended to make repairability follow the physical role of a part rather than
@@ -201,6 +225,9 @@ duplicated.
 | **Enable part repairability modifiers** | `modifyRepairGroups` | `true` | Applies the repair-group overrides from `Repairability.cfg`. Disabling it leaves the game repair groups unchanged; repair-station routing still follows the enabled file. |
 | **Modified Sharp Eye skill** | `modifiedSharpEyeSkill` | `true` | Enables the Gameplay+ Sharp Eye replacement, custom inspection progression and part specifications. Disabling it keeps the native Sharp Eye behavior. |
 | **Repair specializations** | `specializedRepairSkills` | `true` | Replaces the native walking-speed skill slots with six independent repair specializations and applies their part requirements from `Repairability.cfg`. |
+| **Part tuning credit cost** | `partTuningCreditCost` | `Cheap` | Cheap (50%), Standard (100%), Expensive (200%) of the tuned-minus-original price difference. |
+| **Part tuning material cost** | `partTuningMaterialCost` | `Medium` | Low (1%), Medium (5%), High (10%) of the calculated credit cost, rounded up to whole scrap units. |
+| **Part tuning bonuses** | `partTuningBonusLevel` | `Small` | Quality / perfect multipliers: Small (x1.25 / x1.5), Medium (x1.5 / x2), Large (x2 / x3). An ordinary result remains x1. |
 | **Walking speed level** | `walkingSpeedLevel` | `Level6` | Used only while `specializedRepairSkills` is enabled. `Level0` keeps the saved native walking-speed progression; `Level1..Level6` use the selected fixed level. Changes apply on the next gameplay-location load without restarting the game. |
 | **Brake lathe processing duration** | `brakeLatheProcessingDuration` | `Medium` | Selects the processing duration: Off (immediate repair), Fast (4×1 s), Medium (4×2 s), Slow (4×3 s), or Default (native 4×5 s). |
 

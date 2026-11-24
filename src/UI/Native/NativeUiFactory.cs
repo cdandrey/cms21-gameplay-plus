@@ -9,6 +9,9 @@ using UnityEngine.UI;
 
 #if NET6_0_OR_GREATER
 using Il2Cpp;
+using Il2CppCMS.Containers;
+using Il2CppCMS.UI;
+using Il2CppCMS.UI.Helpers;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppCMS.MainMenu;
@@ -18,10 +21,14 @@ using Il2CppCMS.MainMenu.Windows;
 using GenericButtonOutline = Il2CppCMS.UI.Controls.GenericButtonOutline;
 using Il2CppCMS.UI.Description;
 using Il2CppCMS.UI.Logic;
+using Il2CppCMS.UI.Logic.Scrap;
 using Il2CppCMS.UI.Windows;
 #else
 using UnhollowerBaseLib;
 using UnhollowerRuntimeLib;
+using CMS.Containers;
+using CMS.UI;
+using CMS.UI.Helpers;
 using CMS.MainMenu;
 using CMS.MainMenu.Controls;
 using CMS.MainMenu.Logic;
@@ -29,6 +36,7 @@ using CMS.MainMenu.Windows;
 using GenericButtonOutline = CMS.UI.Controls.GenericButtonOutline;
 using CMS.UI.Description;
 using CMS.UI.Logic;
+using CMS.UI.Logic.Scrap;
 using CMS.UI.Windows;
 #endif
 
@@ -4184,6 +4192,340 @@ namespace Cms21GameplayPlus
             return image;
         }
 
+        internal static SelectableIcon CreateNativeTopMenuTab(
+            TopMenu menu, int sourceIndex, string name, Sprite sprite)
+        {
+            if (menu == null || menu.selectableIcons == null ||
+                sourceIndex < 0 || sourceIndex >= menu.selectableIcons.Length)
+                return null;
+
+            SelectableIcon source = menu.selectableIcons[sourceIndex];
+            if (source == null || source.transform.parent == null)
+                return null;
+            GameObject clone = GameObject.Instantiate(source.gameObject,
+                source.transform.parent);
+            clone.name = name;
+            clone.transform.SetSiblingIndex(source.transform.GetSiblingIndex() + 1);
+            SelectableIcon result = clone.GetComponent<SelectableIcon>();
+            if (result == null) {
+                UnityEngine.Object.Destroy(clone);
+                return null;
+            }
+
+            Image image = result.GetImage();
+            if (image != null && sprite != null) {
+                image.sprite = sprite;
+                image.preserveAspect = true;
+            }
+            RectTransform originalRect = source.GetComponent<RectTransform>();
+            RectTransform clonedRect = result.GetComponent<RectTransform>();
+            if (originalRect != null && clonedRect != null &&
+                source.transform.parent.GetComponent<LayoutGroup>() == null)
+                clonedRect.anchoredPosition = originalRect.anchoredPosition +
+                    new Vector2(originalRect.rect.width + 14f, 0f);
+
+            SelectableIcon[] previous = menu.selectableIcons;
+            SelectableIcon[] expanded = new SelectableIcon[previous.Length + 1];
+            Array.Copy(previous, expanded, previous.Length);
+            expanded[previous.Length] = result;
+            menu.selectableIcons = expanded;
+            menu.iconsCount = expanded.Length;
+            menu.enabledIconsCount++;
+            result.SetState(HoverableItemState.Normal, true);
+            menu.RefreshSelection();
+            return result;
+        }
+
+        internal static void RestoreNativeTopMenuTabs(TopMenu menu,
+            SelectableIcon[] nativeIcons, int nativeCount, int enabledCount)
+        {
+            if (menu == null || nativeIcons == null)
+                return;
+            menu.currentSelected = Mathf.Clamp(menu.currentSelected,
+                0, nativeIcons.Length - 1);
+            menu.selectableIcons = nativeIcons;
+            menu.iconsCount = nativeCount;
+            menu.enabledIconsCount = enabledCount;
+            menu.RefreshSelection();
+        }
+
+        internal static Button CreateNativePartPageArrow(
+            ChoosePartDownWindow source, Transform parent, string name,
+            bool pointsLeft, Action action)
+        {
+            if (source == null || parent == null)
+                return null;
+            Transform nativeArrow = source.transform.Find("RightArrow");
+            Image sourceImage = nativeArrow != null
+                ? nativeArrow.GetComponent<Image>() : null;
+            if (sourceImage == null) {
+                foreach (Image candidate in
+                        source.GetComponentsInChildren<Image>(true)) {
+                    if (candidate != null && candidate.name == "RightArrow") {
+                        sourceImage = candidate;
+                        break;
+                    }
+                }
+            }
+            if (sourceImage == null)
+                return null;
+
+            GameObject root = CreateUiObject(name, parent);
+            Image hitArea = root.AddComponent<Image>();
+            hitArea.color = Color.clear;
+            hitArea.raycastTarget = true;
+            Button button = root.AddComponent<Button>();
+            button.targetGraphic = hitArea;
+            Navigation navigation = button.navigation;
+            navigation.mode = Navigation.Mode.None;
+            button.navigation = navigation;
+            if (action != null)
+                button.onClick.AddListener(
+                    DelegateSupport.ConvertDelegate<UnityAction>(
+                        new Action(action)));
+
+            GameObject icon = GameObject.Instantiate(
+                sourceImage.transform.gameObject, root.transform);
+            icon.name = "NativePageArrow";
+            icon.SetActive(true);
+            foreach (Selectable selectable in
+                    icon.GetComponentsInChildren<Selectable>(true))
+                selectable.enabled = false;
+            foreach (Graphic graphic in icon.GetComponentsInChildren<Graphic>(true)) {
+                graphic.raycastTarget = false;
+                graphic.enabled = true;
+                Image arrowImage = graphic.TryCast<Image>();
+                if (arrowImage != null && arrowImage.sprite != null) {
+                    Color color = arrowImage.color;
+                    color.a = 1f;
+                    arrowImage.color = color;
+                }
+            }
+            foreach (CanvasGroup group in
+                    icon.GetComponentsInChildren<CanvasGroup>(true))
+                group.alpha = 1f;
+            RectTransform imageRect = icon.GetComponent<RectTransform>();
+            if (imageRect != null) {
+                Stretch(imageRect, 3f, 3f, -3f, -3f);
+                imageRect.localRotation = Quaternion.identity;
+                imageRect.localScale = new Vector3(
+                    pointsLeft ? -1f : 1f, 1f, 1f);
+            }
+            return button;
+        }
+
+        internal sealed class NativeScrapTuningView
+        {
+            public GameObject Root;
+            public InventoryItemDetails Card;
+            public Text Title;
+            public Text Instructions;
+            public Text ResultsTitle;
+            public readonly Text[] ResultLabels = new Text[3];
+            public readonly Text[] ResultValues = new Text[3];
+            public Image[] Bars;
+            public RectTransform Cursor;
+            public Image StartBackground;
+            public Text StartText;
+        }
+
+        internal static NativeScrapTuningView CloneNativeTuningView(
+            ScrapWindow window)
+        {
+            if (window == null || window.scrapProduction == null)
+                return null;
+            Transform source = window.scrapProduction.transform;
+            if (source == null || source.parent == null)
+                return null;
+            GameObject replica = GameObject.Instantiate(
+                source.gameObject, source.parent);
+            replica.name = "CMS21GPPartTuning";
+            replica.SetActive(false);
+            replica.transform.SetAsLastSibling();
+
+            foreach (MonoBehaviour component in
+                    replica.GetComponentsInChildren<MonoBehaviour>(true)) {
+                if (component == null ||
+                    component.TryCast<Graphic>() != null ||
+                    component.TryCast<LayoutGroup>() != null ||
+                    component.TryCast<LayoutElement>() != null ||
+                    component.TryCast<Mask>() != null ||
+                    component.TryCast<RectMask2D>() != null ||
+                    component.TryCast<ContentSizeFitter>() != null ||
+                    component.TryCast<AspectRatioFitter>() != null ||
+                    component.TryCast<BaseMeshEffect>() != null)
+                    continue;
+                component.enabled = false;
+            }
+            foreach (Graphic graphic in
+                    replica.GetComponentsInChildren<Graphic>(true))
+                graphic.raycastTarget = false;
+            foreach (RectTransform child in
+                    replica.GetComponentsInChildren<RectTransform>(true)) {
+                if (child != null && string.Equals(child.name, "NoItemsPage",
+                        StringComparison.OrdinalIgnoreCase))
+                    child.gameObject.SetActive(false);
+            }
+
+            NativeScrapTuningView view = new NativeScrapTuningView();
+            view.Root = replica;
+            view.Card = replica.GetComponentInChildren<InventoryItemDetails>(true);
+            if (window.scrapProduction.bars != null) {
+                view.Bars = new Image[window.scrapProduction.bars.Length];
+                for (int i = 0; i < view.Bars.Length; i++) {
+                    var bar = window.scrapProduction.bars[i];
+                    if (bar != null && bar.Image != null) {
+                        Transform mapped = FindNativeReplicaTransform(
+                            bar.Image.transform, source, replica.transform);
+                        if (mapped != null)
+                            view.Bars[i] = mapped.GetComponent<Image>();
+                    }
+                }
+            }
+            if (window.scrapProduction.currentBar != null) {
+                Transform mapped = FindNativeReplicaTransform(
+                    window.scrapProduction.currentBar, source, replica.transform);
+                if (mapped != null)
+                    view.Cursor = mapped.GetComponent<RectTransform>();
+            }
+            if (window.scrapProduction.startButton != null) {
+                Transform mapped = FindNativeReplicaTransform(
+                    window.scrapProduction.startButton.transform,
+                    source, replica.transform);
+                if (mapped != null) {
+                    view.StartBackground = mapped.GetComponent<Image>();
+                    view.StartText = mapped.GetComponentInChildren<Text>(true);
+                }
+            }
+
+            foreach (Text label in replica.GetComponentsInChildren<Text>(true)) {
+                if (view.Card != null &&
+                    label.transform.IsChildOf(view.Card.transform))
+                    continue;
+                string text = (label.text ?? string.Empty).Trim().ToUpperInvariant();
+                if (text.Contains("ЦЕЛЬ") || text.Contains("ЦЕЛЬСЯ") ||
+                    text.Contains("AIM FOR"))
+                    view.Instructions = label;
+                else if (text.Contains("ВОССТАНОВЛЕННЫЕ МАТЕРИАЛЫ") ||
+                    text.Contains("RECOVERED MATERIALS"))
+                    view.Title = label;
+                else if (text.Contains("ПОЛУЧЕННЫЕ МАТЕРИАЛЫ") ||
+                    text.Contains("RECEIVED MATERIALS"))
+                    view.ResultsTitle = label;
+            }
+            string[] resultRowNames = {
+                "Normal_TAV_Line", "Bonus_TAV_Line", "Bonus2_TAV_Line"
+            };
+            foreach (Text text in replica.GetComponentsInChildren<Text>(true)) {
+                if (text == null || text.transform.parent == null)
+                    continue;
+                for (int index = 0; index < resultRowNames.Length; index++) {
+                    if (text.transform.parent.name != resultRowNames[index])
+                        continue;
+                    if (text.name == "Text")
+                        view.ResultLabels[index] = text;
+                    else if (text.name == "Value")
+                        view.ResultValues[index] = text;
+                }
+            }
+            CanvasGroup replicaGroup = replica.GetComponent<CanvasGroup>();
+            if (replicaGroup != null)
+                replicaGroup.alpha = 1f;
+            ActivateNativeTuningElement(view.Card != null
+                ? view.Card.transform : null, replica.transform);
+            ActivateNativeTuningElement(view.Title != null
+                ? view.Title.transform : null, replica.transform);
+            ActivateNativeTuningElement(view.Instructions != null
+                ? view.Instructions.transform : null, replica.transform);
+            ActivateNativeTuningElement(view.ResultsTitle != null
+                ? view.ResultsTitle.transform : null, replica.transform);
+            ActivateNativeTuningElement(view.Cursor, replica.transform);
+            ActivateNativeTuningElement(view.StartBackground != null
+                ? view.StartBackground.transform : null, replica.transform);
+            if (view.Bars != null) {
+                foreach (Image bar in view.Bars)
+                    ActivateNativeTuningElement(bar != null
+                        ? bar.transform : null, replica.transform);
+            }
+            for (int index = 0; index < view.ResultLabels.Length; index++) {
+                ActivateNativeTuningElement(view.ResultLabels[index] != null
+                    ? view.ResultLabels[index].transform : null, replica.transform);
+                ActivateNativeTuningElement(view.ResultValues[index] != null
+                    ? view.ResultValues[index].transform : null, replica.transform);
+            }
+            ScrapProduction clonedLogic = replica.GetComponent<ScrapProduction>();
+            if (clonedLogic != null) {
+                clonedLogic.enabled = false;
+                UnityEngine.Object.Destroy(clonedLogic);
+            }
+            return view;
+        }
+
+        private static void ActivateNativeTuningElement(Transform element,
+            Transform root)
+        {
+            for (Transform current = element;
+                    current != null && current != root;
+                    current = current.parent) {
+                current.gameObject.SetActive(true);
+                CanvasGroup group = current.GetComponent<CanvasGroup>();
+                if (group != null)
+                    group.alpha = 1f;
+            }
+        }
+
+        private static Transform FindNativeReplicaTransform(Transform child,
+            Transform sourceRoot, Transform replicaRoot)
+        {
+            List<int> indices = new List<int>();
+            Transform current = child;
+            while (current != null && current != sourceRoot) {
+                indices.Insert(0, current.GetSiblingIndex());
+                current = current.parent;
+            }
+            if (current != sourceRoot)
+                return null;
+            Transform mapped = replicaRoot;
+            foreach (int index in indices) {
+                if (index < 0 || index >= mapped.childCount)
+                    return null;
+                mapped = mapped.GetChild(index);
+            }
+            return mapped;
+        }
+
+        internal static InventoryItemDetails CreateNativeItemDetails(
+            InventoryItemDetails template, Transform parent, string name)
+        {
+            if (template == null || template.gameObject == null ||
+                parent == null)
+                return null;
+
+            GameObject root = GameObject.Instantiate(template.gameObject,
+                parent);
+            if (root == null)
+                return null;
+            root.name = name;
+            InventoryItemDetails card =
+                root.GetComponent<InventoryItemDetails>();
+            if (card == null) {
+                UnityEngine.Object.Destroy(root);
+                return null;
+            }
+            foreach (Graphic graphic in root.GetComponentsInChildren<Graphic>(true))
+                graphic.raycastTarget = false;
+            return card;
+        }
+
+        internal static void FillNativeItemDetails(
+            InventoryItemDetails card, Item item)
+        {
+            if (card == null || item == null)
+                return;
+            ItemHelper.FillInventoryItemDetails(item, card, false,
+                ChoosePartUpWindowType.Mount);
+        }
+
         internal static Text CloneNativeText(Text source, Transform parent,
             string name, string value, int fontSize, TextAnchor alignment,
             Color color)
@@ -5107,6 +5449,14 @@ namespace Cms21GameplayPlus
             else if (string.Equals(key, "Space",
                 StringComparison.OrdinalIgnoreCase))
                 names = new string[] { "spacebar", "space" };
+            else if (string.Equals(key, "MouseLeft",
+                    StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(key, "LMB",
+                    StringComparison.OrdinalIgnoreCase))
+                names = new string[] { "mouseleft", "leftmouse",
+                    "mouseleftbutton", "leftmousebutton",
+                    "mousebuttonleft", "mouseleftclick", "leftclick",
+                    "mouse0", "mousebutton0", "leftbutton", "lmb" };
             else
                 names = new string[] { key };
 

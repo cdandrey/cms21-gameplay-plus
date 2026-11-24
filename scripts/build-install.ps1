@@ -41,6 +41,7 @@ $releaseResourceFiles = @(
     "SkillIndicators\SI_SkillElectric.png",
     "SkillIndicators\SI_SkillGlazier.png",
     "SkillIndicators\SI_SkillTailor.png",
+    "SkillIndicators\SI_SkillTuning.png",
     "SkillIndicators\SI_SkillTurner.png",
     "SkillIndicators\SI_SkillWelder.png",
     "RepairSounds\RS_SewingMachineRepair.wav",

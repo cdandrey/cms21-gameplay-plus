@@ -61,6 +61,9 @@
     <Compile Include="src\Features\Repairability\WelderRepairStationFeature.cs" />
     <Compile Include="src\Features\Repairability\RepairStationTablesFeature.cs" />
     <Compile Include="src\Features\Repairability\RepairSkillsFeature.cs" />
+    <Compile Include="src\Features\Repairability\PartTuningFeature.cs" />
+    <Compile Include="src\Features\Repairability\PartTuningMiniGame.cs" />
+    <Compile Include="src\Features\Repairability\PartTuningBrakeDiscMountFeature.cs" />
     <Compile Include="src\Infrastructure\ModLogger.cs" />
     <Compile Include="src\Infrastructure\ModLocalization.cs" />
     <Compile Include="src\Infrastructure\UnityEventUtility.cs" />
