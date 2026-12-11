@@ -43,7 +43,6 @@ namespace Cms21GameplayPlus
         Electrical,
         Powertrain,
         Lathe,
-        Welder,
     }
 
     public static class RepairabilityManager
@@ -62,7 +61,6 @@ namespace Cms21GameplayPlus
         private const string NonRepairableGroupName = "NonRepairable";
         private const string ForcedRepairabilityGroupPrefix = "Repairability";
         private const string RepairStationLatheGroupName = "RepairStationLathe";
-        private const string RepairStationWelderGroupName = "RepairStationWelder";
         private const string RepairStationChassisGroupName = "RepairStationChassis";
         private const string RepairStationEngineGroupName = "RepairStationEngine";
         private const string RepairStationGlassGroupName = "RepairStationGlass";
@@ -81,10 +79,13 @@ namespace Cms21GameplayPlus
 
         private static bool applied;
         private static bool repairRequirementsLoaded;
+        private static int availableEquipmentMask;
         private static readonly Dictionary<string, int> RepairRequirements =
             new Dictionary<string, int>(StringComparer.Ordinal);
         private static readonly Dictionary<string, RepairStation> RepairStations =
             new Dictionary<string, RepairStation>(StringComparer.Ordinal);
+        private static readonly Dictionary<RepairStation, int[]> StationRequirements =
+            new Dictionary<RepairStation, int[]>();
         private static readonly Dictionary<string, string[]> TuningVariants =
             new Dictionary<string, string[]>(StringComparer.Ordinal);
 
@@ -122,7 +123,6 @@ namespace Cms21GameplayPlus
 
         public static bool CustomRepairabilityActive { get; private set; }
         internal static bool RepairStationRoutingActive { get; private set; }
-        internal static bool SpecializedRepairStationsActive { get; private set; }
         internal static RepairStation ActiveRepairStation {
             get { return activeRepairStation; }
         }
@@ -173,13 +173,45 @@ namespace Cms21GameplayPlus
             return (unlockedSpecializations & required) == required;
         }
 
+        internal static void ResetRepairEquipment()
+        {
+            availableEquipmentMask = 0;
+        }
+
+        internal static int GetAvailableEquipmentMask()
+        {
+            if (!GlobalState.IsGarageSceneActive)
+                return availableEquipmentMask;
+
+            int mask = 0;
+            ToolsMoveManager moveManager = ToolsMoveManager.Get();
+            if (moveManager != null && moveManager.Welder != null &&
+                moveManager.Welder.gameObject.activeInHierarchy)
+                mask |= WelderMask;
+
+            ToolsManager tools = ToolsManager.Get();
+            BrakeLatheLogic lathe = tools != null ? tools.BrakeLatheLogic : null;
+            if (lathe != null && lathe.gameObject.activeInHierarchy)
+                mask |= TurnerMask;
+
+            availableEquipmentMask = mask;
+            return mask;
+        }
+
+        internal static int GetMissingEquipmentMask(int requirementsMask,
+            int equipmentMask)
+        {
+            return requirementsMask & (WelderMask | TurnerMask) & ~equipmentMask;
+        }
+
         internal static bool AreRepairRequirementsSatisfied(
             int requirementsMask, int restorerLevel,
-            int unlockedSpecializations)
+            int unlockedSpecializations, int equipmentMask)
         {
             return IsRepairLevelSatisfied(requirementsMask, restorerLevel) &&
                 AreSpecializationsSatisfied(requirementsMask,
-                    unlockedSpecializations);
+                    unlockedSpecializations) &&
+                GetMissingEquipmentMask(requirementsMask, equipmentMask) == 0;
         }
 
         internal static int GetSpecializationMask(int requirementsMask)
@@ -285,6 +317,8 @@ namespace Cms21GameplayPlus
                     definition.FunctionalRepairGroup = group.repairGroup;
                 }
             }
+            foreach (var entry in RepairStations)
+                GetOrCreateDefinition(definitions, entry.Key);
             return definitions;
         }
 
@@ -330,6 +364,7 @@ namespace Cms21GameplayPlus
         {
             repairRequirementsLoaded = false;
             RepairRequirements.Clear();
+            StationRequirements.Clear();
             if (inventory == null)
                 return;
 
@@ -360,6 +395,8 @@ namespace Cms21GameplayPlus
                 RepairRequirements[item.Key] = requirements;
             }
 
+            if (RepairStationRoutingActive)
+                BuildStationRequirements();
             repairRequirementsLoaded = true;
             if (duplicateFunctionalAssignments > 0) {
                 ModLogger.Log("[Repairability] " +
@@ -437,8 +474,8 @@ namespace Cms21GameplayPlus
             RepairabilityFileConfig config)
         {
             RepairStations.Clear();
-            RepairStationRoutingActive = config != null && config.enabled;
-            SpecializedRepairStationsActive = RepairStationRoutingActive &&
+            RepairStationRoutingActive = config != null && config.enabled &&
+                RepairSkillsFeature.IsEnabled &&
                 Main.SettingsEntry.Value.specializedRepairStations;
             if (!RepairStationRoutingActive)
                 return;
@@ -451,10 +488,7 @@ namespace Cms21GameplayPlus
                     continue;
 
                 RepairStation station;
-                if (!TryGetRepairStation(group.name, out station) ||
-                    (!SpecializedRepairStationsActive &&
-                        station != RepairStation.Lathe &&
-                        station != RepairStation.Welder))
+                if (!TryGetRepairStation(group.name, out station))
                     continue;
 
                 string[] partIDs = group.partIDs ?? new string[0];
@@ -478,6 +512,58 @@ namespace Cms21GameplayPlus
                 ? station : RepairStation.Default;
         }
 
+        private static void BuildStationRequirements()
+        {
+            var candidatesByStation = new Dictionary<RepairStation, HashSet<int>>();
+            foreach (RepairStation station in Enum.GetValues(typeof(RepairStation)))
+                candidatesByStation.Add(station, new HashSet<int>());
+
+            foreach (var entry in RepairRequirements) {
+                if (GetRequiredRepairLevel(entry.Value) > 0)
+                    candidatesByStation[GetRepairStation(entry.Key)].Add(entry.Value);
+            }
+
+            foreach (var entry in candidatesByStation) {
+                var minimums = new List<int>();
+                foreach (int candidate in entry.Value) {
+                    bool dominated = false;
+                    int level = GetRequiredRepairLevel(candidate);
+                    int skills = GetSpecializationMask(candidate);
+                    foreach (int other in entry.Value) {
+                        if (other != candidate && GetRequiredRepairLevel(other) <= level &&
+                            (GetSpecializationMask(other) & skills) == GetSpecializationMask(other)) {
+                            dominated = true;
+                            break;
+                        }
+                    }
+                    if (!dominated)
+                        minimums.Add(candidate);
+                }
+                minimums.Sort();
+                StationRequirements.Add(entry.Key, minimums.ToArray());
+            }
+        }
+
+        private static int[] GetStationRequirements(RepairStation station)
+        {
+            return repairRequirementsLoaded && StationRequirements.TryGetValue(station, out int[] requirements)
+                ? requirements : null;
+        }
+
+        internal static bool AreStationRequirementsSatisfied(RepairStation station,
+            int restorerLevel, int unlockedSpecializations, int equipmentMask)
+        {
+            int[] requirements = GetStationRequirements(station);
+            if (requirements == null)
+                return false;
+            foreach (int mask in requirements) {
+                if (AreRepairRequirementsSatisfied(mask, restorerLevel,
+                        unlockedSpecializations, equipmentMask))
+                    return true;
+            }
+            return false;
+        }
+
         internal static void SetActiveRepairStation(RepairStation station)
         {
             activeRepairStation = station;
@@ -493,9 +579,51 @@ namespace Cms21GameplayPlus
                 ChoosePartDownItem entry = items[index];
                 BaseItem baseItem = entry != null ? entry.BaseItem : null;
                 Item item = baseItem != null ? baseItem.TryCast<Item>() : null;
-                if (item != null &&
-                    GetRepairStation(item.ID) != activeRepairStation)
+                if (item == null)
+                    continue;
+
+                RepairStation station = GetRepairStation(item.ID);
+                if (station != activeRepairStation)
                     items.RemoveAt(index);
+            }
+
+            AppendMissingRepairItems(items);
+        }
+
+        private static void AppendMissingRepairItems(
+            Il2CppSystem.Collections.Generic.List<ChoosePartDownItem> items)
+        {
+            GameManager manager = GlobalState.GameManager;
+            if (manager == null)
+                manager = Singleton<GameManager>.Instance;
+            GameInventory catalog = Singleton<GameInventory>.Instance;
+            Inventory inventory = manager != null ? manager.Inventory : null;
+            if (inventory == null || catalog == null)
+                return;
+
+            var existing = new HashSet<long>();
+            for (int index = 0; index < items.Count; ++index) {
+                ChoosePartDownItem entry = items[index];
+                BaseItem baseItem = entry != null ? entry.BaseItem : null;
+                Item item = baseItem != null ? baseItem.TryCast<Item>() : null;
+                if (item != null)
+                    existing.Add(item.UID);
+            }
+
+            foreach (Item item in inventory.items) {
+                if (item == null || GetRepairStation(item.ID) != activeRepairStation)
+                    continue;
+
+                if (!HasRepairGroup(catalog, item.ID))
+                    continue;
+                if (item.Condition <= GlobalData.JunkCondition || item.Condition >= 1f)
+                    continue;
+                if (!existing.Add(item.UID))
+                    continue;
+
+                var entry = new ChoosePartDownItem(item);
+                entry.IsLocked = true;
+                items.Add(entry);
             }
         }
 
@@ -512,9 +640,6 @@ namespace Cms21GameplayPlus
             if (string.Equals(groupName, RepairStationLatheGroupName,
                     StringComparison.OrdinalIgnoreCase))
                 station = RepairStation.Lathe;
-            else if (string.Equals(groupName, RepairStationWelderGroupName,
-                    StringComparison.OrdinalIgnoreCase))
-                station = RepairStation.Welder;
             else if (string.Equals(groupName, RepairStationChassisGroupName,
                     StringComparison.OrdinalIgnoreCase))
                 station = RepairStation.Chassis;

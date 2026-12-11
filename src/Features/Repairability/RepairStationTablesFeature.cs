@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using HarmonyLib;
@@ -8,8 +9,12 @@ using UnhollowerBaseLib;
 
 #if NET6_0_OR_GREATER
 using Il2Cpp;
+using Il2CppCMS.UI;
+using Il2CppCMS.UI.Windows;
 #else
 using CMS;
+using CMS.UI;
+using CMS.UI.Windows;
 #endif
 
 namespace Cms21GameplayPlus
@@ -23,53 +28,52 @@ namespace Cms21GameplayPlus
 
         internal static GameObject ActiveStationObject { get; private set; }
 
-        internal static void HandleMouseOver(GameObject target,
+        internal static bool HandleMouseOver(GameObject target,
             ref string action)
         {
             hoverAction = null;
             hoverTitleKey = null;
-            if (!RepairabilityManager.SpecializedRepairStationsActive ||
+            if (string.Equals(action, PartRepairAction, StringComparison.Ordinal) ||
+                string.Equals(action, "#repairTableBody", StringComparison.Ordinal))
+                RepairabilityManager.SetActiveRepairStation(RepairStation.Default);
+            if (!RepairabilityManager.RepairStationRoutingActive ||
                 !GlobalState.IsGarageSceneActive || target == null)
-                return;
+                return true;
 
             switch (target.name) {
                 case "Engine_Room_Workbench_3":
-                    ActivateStation(target, RepairStation.Chassis,
+                    return ActivateStation(target, RepairStation.Chassis,
                         "LOC_RepairStationChassis", false, ref action);
-                    break;
                 case "Engine_Room_Workbench_4":
-                    ActivateStation(target, RepairStation.Engine,
+                    return ActivateStation(target, RepairStation.Engine,
                         "LOC_RepairStationEngine", false, ref action);
-                    break;
                 case "Sheet_Metal_Bender":
-                    ActivateStation(target, RepairStation.Glass,
-                        "LOC_RepairStationGlass", false, ref action);
+                    if (!ActivateStation(target, RepairStation.Glass,
+                            "LOC_RepairStationGlass", false, ref action))
+                        return false;
                     RepairStationSoundFeature.PreloadGlassSound();
                     break;
                 case "English_wheel":
-                    ActivateStation(target, RepairStation.Interior,
-                        "LOC_RepairStationInterior", true, ref action);
+                    if (!ActivateStation(target, RepairStation.Interior,
+                            "LOC_RepairStationInterior", true, ref action))
+                        return false;
                     RepairStationSoundFeature.PreloadInteriorSound();
                     break;
                 case "Engine_Room_Workbench_1":
-                    ActivateStation(target, RepairStation.Electrical,
+                    return ActivateStation(target, RepairStation.Electrical,
                         "LOC_RepairStationElectrical", false, ref action);
-                    break;
                 case "Brake_Lathe":
                     ActiveStationObject = target;
                     SetHoverTitle("LOC_RepairStationLathe", action);
                     break;
                 case "Engine_Room_Workbench_2":
-                    ActivateStation(target, RepairStation.Powertrain,
+                    return ActivateStation(target, RepairStation.Powertrain,
                         "LOC_RepairStationPowertrain", false, ref action);
-                    break;
                 case "Engine_Room_Big_Table":
-                    ActiveStationObject = target;
-                    RepairabilityManager.SetActiveRepairStation(
-                        RepairStation.Default);
-                    SetHoverTitle("LOC_RepairStationBody", action);
-                    break;
+                    return ActivateStation(target, RepairStation.Default,
+                        "LOC_RepairStationBody", false, ref action);
             }
+            return true;
         }
 
         internal static void ClearMouseOver()
@@ -85,7 +89,7 @@ namespace Cms21GameplayPlus
                 value = ModLocalization.Get(hoverTitleKey);
         }
 
-        private static void ActivateStation(GameObject target,
+        private static bool ActivateStation(GameObject target,
             RepairStation station, string titleKey, bool usePartRepair,
             ref string action)
         {
@@ -94,6 +98,7 @@ namespace Cms21GameplayPlus
             ActiveStationObject = target;
             RepairabilityManager.SetActiveRepairStation(station);
             SetHoverTitle(titleKey, action);
+            return true;
         }
 
         private static void SetHoverTitle(string titleKey, string action)
@@ -492,6 +497,105 @@ namespace Cms21GameplayPlus
         private static void Postfix(string __0, ref string __result)
         {
             RepairStationTablesFeature.ApplyHoverTitle(__0, ref __result);
+        }
+    }
+
+    [HarmonyPatch(typeof(GameScript), "SetIOMouseOver")]
+    internal static class RepairStationTablesMouseOverPatch
+    {
+        private static readonly MethodInfo ClearMouseOverMethod = AccessTools.Method(
+            typeof(GameScript), "SetIOMouseOverNull", Type.EmptyTypes);
+
+        [HarmonyPrefix]
+        private static bool Prefix(GameScript __instance, UnityEngine.GameObject __0, ref string __1)
+        {
+            if (!RepairStationTablesFeature.HandleMouseOver(__0, ref __1)) {
+                ClearMouseOverMethod.Invoke(__instance, null);
+                MinigameBypassFeature.RememberRepairAction(null);
+                return false;
+            }
+            MinigameBypassFeature.RememberRepairAction(__1);
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(RepairPartWindow), "StartMiniGame")]
+    internal static class RepairStationTablesRepairSoundPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix()
+        {
+            RepairStationSoundFeature.StartRepairSound();
+        }
+    }
+
+    [HarmonyPatch(typeof(RepairPartWindow), "ProcessGameResult")]
+    internal static class RepairStationTablesRepairSoundStopPatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix()
+        {
+            RepairStationSoundFeature.FinishRepairSound();
+        }
+    }
+
+    [HarmonyPatch(typeof(RepairPartWindow), "CancelMiniGameAction")]
+    internal static class RepairStationTablesRepairSoundCancelPatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix()
+        {
+            RepairStationSoundFeature.CancelRepairSound();
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class RepairStationTablesDefaultSoundPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(SoundManager), "PlaySFX",
+                new Type[] { typeof(string) });
+            yield return AccessTools.Method(typeof(SoundManager),
+                "PlaySFXOnGamepad", new Type[] { typeof(string) });
+            yield return AccessTools.Method(typeof(SoundManager), "PlaySFX",
+                new Type[] { typeof(string), typeof(UnityEngine.Vector3) });
+            yield return AccessTools.Method(typeof(SoundManager),
+                "PlaySFXCopyProperties", new Type[] { typeof(string),
+                    typeof(UnityEngine.Vector3) });
+            yield return AccessTools.Method(typeof(SoundManager),
+                "PlaySFXOneShot", new Type[] { typeof(string) });
+            yield return AccessTools.Method(typeof(SoundManager),
+                "PlaySFXOneShot", new Type[] { typeof(string),
+                    typeof(float) });
+            yield return AccessTools.Method(typeof(SoundManager),
+                "PlayOneShotRandom", new Type[] { typeof(int) });
+            yield return AccessTools.Method(typeof(SoundManager),
+                "PlayRandom", new Type[] { typeof(int) });
+            yield return AccessTools.Method(typeof(SoundManager),
+                "PlayRandom", new Type[] { typeof(int),
+                    typeof(UnityEngine.Vector3) });
+            yield return AccessTools.Method(typeof(SoundManager),
+                "PlayRandomOnGamepad", new Type[] { typeof(int) });
+            yield return AccessTools.Method(typeof(SoundManager),
+                "PlayLoopSFX", new Type[] { typeof(UnityEngine.GameObject),
+                    typeof(string), typeof(float), typeof(float) });
+        }
+
+        [HarmonyPrefix]
+        private static bool Prefix(object[] __args)
+        {
+            return RepairStationSoundFeature.AllowDefaultRepairSound(__args);
+        }
+    }
+
+    [HarmonyPatch(typeof(RepairPartWindow), "Hide")]
+    internal static class RepairStationTablesRepairWindowHidePatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(bool __result)
+        {
+            RepairStationSoundFeature.RepairWindowHidden(__result);
         }
     }
 }

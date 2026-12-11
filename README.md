@@ -76,12 +76,14 @@ The file is applied after game part data becomes available. Because it updates t
 repair groups, other systems that read those groups can observe the resulting repairability
 without requiring a direct dependency on CMS21 Gameplay+.
 
-`RepairStationLathe` routes listed parts to the brake lathe. `RepairStationWelder` routes listed
-parts to the welder repair window when the welder is parked at its garage position. When the
-welder is available beside a car, its native `Use` action is left unchanged. Parts not listed in
-an implemented repair-station group use the normal repair table by default. Station assignment
-does not make a non-repairable part repairable; repairability and required skills are still
-evaluated separately.
+`RepairStationLathe` routes listed parts to the brake lathe. Exhaust system parts and fuel tanks
+are repaired at the chassis repair workbench. The welder retains its native position and functions.
+Parts not listed in an implemented repair-station group use the normal repair table by default.
+Station assignment does not make a non-repairable part repairable; repairability and required
+skills are still evaluated separately. Station routing and decor require both
+`specializedRepairSkills` and `specializedRepairStations`. Disabling either switch restores
+the native repair-station layout and brake-lathe part selection after restarting the game.
+Repair-group modifiers and brake-lathe processing duration remain independent settings.
 
 #### Repair skills
 
@@ -99,7 +101,10 @@ Repair specialization groups are evaluated independently and their requirements 
 same part ID is listed in more than one specialization.
 Parts that do not meet the resulting Restorer level or every required specialization remain visible
 in the native repair list as locked entries, with only the missing requirements listed below the
-native upgrade warning and on the corresponding repair card.
+native upgrade warning and on the corresponding repair card. Parts requiring Welder or Turner also
+require the corresponding purchased equipment. A purchased repair station can be opened regardless
+of skills; its decor appears when at least one of its configured parts meets all skill and auxiliary
+equipment requirements.
 
 The removed walking-speed progression is replaced by `walkingSpeedLevel` only while specialized
 repair skills are enabled. The default is `Level6`; `Level0` keeps the saved native walking-speed
@@ -222,7 +227,7 @@ duplicated.
 | **Bypass auction minigame** | `bypassAuctionMinigame` | `false` | Automatically performs bidding until the auction finishes. |
 | **Bypass carburetor tuning minigame** | `bypassCarburetorTuningMinigame` | `false` | Completes carburetor tuning after the first tuning adjustment. |
 | **Bypass ECU tuning minigame** | `bypassEcuTuningMinigame` | `false` | Completes ECU tuning after the first tuning adjustment. |
-| **Enable part repairability modifiers** | `modifyRepairGroups` | `true` | Applies the repair-group overrides from `Repairability.cfg`. Disabling it leaves the game repair groups unchanged; repair-station routing still follows the enabled file. |
+| **Enable part repairability modifiers** | `modifyRepairGroups` | `true` | Applies the repair-group overrides from `Repairability.cfg`. Disabling it leaves the game repair groups unchanged; repair-station routing is controlled separately. |
 | **Modified Sharp Eye skill** | `modifiedSharpEyeSkill` | `true` | Enables the Gameplay+ Sharp Eye replacement, custom inspection progression and part specifications. Disabling it keeps the native Sharp Eye behavior. |
 | **Repair specializations** | `specializedRepairSkills` | `true` | Replaces the native walking-speed skill slots with six independent repair specializations and applies their part requirements from `Repairability.cfg`. |
 | **Part tuning credit cost** | `partTuningCreditCost` | `Cheap` | Cheap (50%), Standard (100%), Expensive (200%) of the tuned-minus-original price difference. |
@@ -233,7 +238,7 @@ duplicated.
 
 For animated brake-lathe modes, the loop sound starts fading during the final second. Extra gear, pulley and flywheel models are aligned to the spindle axis and scaled for brake-lathe display, with cutter travel and the processing ring matched to their diameter. The processing ring is hidden when the repair cycle finishes. `Off` completes the repair immediately without running the processing animation or loop sound.
 
-The brake-lathe part list is driven by `RepairStationLathe` in `Repairability.cfg`. Native lathe parts are retained only when assigned to that station; configured additional parts are added when their effective repair group allows repair. The hard-coded category switches previously used for drums, gears, flywheels and pulleys are no longer used.
+When specialized repair stations are active, the brake-lathe part list is driven by `RepairStationLathe` in `Repairability.cfg`. Native lathe parts are retained only when assigned to that station; configured additional parts are added when their effective repair group allows repair. Parts with missing skill or equipment requirements remain visible as locked entries. Otherwise the native part list is unchanged. The hard-coded category switches previously used for drums, gears, flywheels and pulleys are no longer used.
 
 ### Interface and state
 

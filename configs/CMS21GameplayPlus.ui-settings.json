@@ -316,7 +316,8 @@
       "applyMode": "restartGame",
       "order": 17,
       "nameKey": "LOC_SettingSpecializedRepairStationsName",
-      "descriptionKey": "LOC_SettingSpecializedRepairStationsDescription"
+      "descriptionKey": "LOC_SettingSpecializedRepairStationsDescription",
+      "indicatorSwitchKey": "specializedRepairSkills"
     },
     {
       "id": "FID_WalkingSpeedLevel",
@@ -442,7 +443,7 @@
       "LOC_SettingPartTuningBonusLevelName": "Part tuning bonuses",
       "LOC_SettingPartTuningBonusLevelDescription": "Quality / perfect tuning: small x1.25 / x1.5, medium x1.5 / x2, large x2 / x3.",
       "LOC_SettingSpecializedRepairStationsName": "Specialized repair stations",
-      "LOC_SettingSpecializedRepairStationsDescription": "Split repairable parts between specialized garage workstations using Repairability.cfg station groups.",
+      "LOC_SettingSpecializedRepairStationsDescription": "Split repairable parts between specialized garage workstations using Repairability.cfg station groups. Requires repair specializations.",
       "LOC_SettingWalkingSpeedLevelName": "Walking speed level",
       "LOC_SettingWalkingSpeedLevelDescription": "Set the walking-speed level used while specialized repair skills are enabled. Level 0 keeps the native saved progression.",
       "LOC_SettingBrakeLatheProcessingDurationName": "Brake lathe processing duration",
@@ -500,7 +501,7 @@
       "LOC_SettingPartTuningBonusLevelName": "Бонусы уровня тюнинга",
       "LOC_SettingPartTuningBonusLevelDescription": "Качественный / идеальный тюнинг: небольшие ×1,25 / ×1,5; средние ×1,5 / ×2; большие ×2 / ×3.",
       "LOC_SettingSpecializedRepairStationsName": "Специализированные ремонтные станции",
-      "LOC_SettingSpecializedRepairStationsDescription": "Разделить ремонтируемые детали между специализированными рабочими местами гаража по группам Repairability.cfg.",
+      "LOC_SettingSpecializedRepairStationsDescription": "Разделить ремонтируемые детали между специализированными рабочими местами гаража по группам Repairability.cfg. Требует включённых специализаций ремонта.",
       "LOC_SettingWalkingSpeedLevelName": "Уровень скорости ходьбы",
       "LOC_SettingWalkingSpeedLevelDescription": "Задать уровень скорости ходьбы при включённых специализированных навыках ремонта. Уровень 0 сохраняет штатную прокачку.",
       "LOC_SettingBrakeLatheProcessingDurationName": "Длительность обработки на токарном станке",

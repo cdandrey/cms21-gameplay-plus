@@ -344,6 +344,7 @@ namespace Cms21GameplayPlus
                     out repairLevel, out unlockedMask))
                 return;
 
+            int equipment = RepairabilityManager.GetAvailableEquipmentMask();
             for (int index = 0; index < items.Count; index++) {
                 ChoosePartDownItem entry = items[index];
                 BaseItem baseItem = entry != null ? entry.BaseItem : null;
@@ -355,7 +356,7 @@ namespace Cms21GameplayPlus
                     .GetRepairRequirementsMask(item.ID, inventory);
                 entry.IsLocked =
                     !RepairabilityManager.AreRepairRequirementsSatisfied(
-                        requirementsMask, repairLevel, unlockedMask);
+                        requirementsMask, repairLevel, unlockedMask, equipment);
             }
         }
 
@@ -377,7 +378,7 @@ namespace Cms21GameplayPlus
         {
             if (!IsEnabled || row == null || entry == null ||
                 row.LockedText == null || !entry.IsLocked ||
-                !IsRepairPartRow(row))
+                (!IsRepairPartRow(row) && !BrakeLatheExtensionsFeature.IsLatheSelectionEntry(entry)))
                 return;
 
             string details = GetMissingRepairRequirementsText(entry);
@@ -439,7 +440,10 @@ namespace Cms21GameplayPlus
 
             for (int skill = 1; skill <= SkillCount; skill++)
                 result = FindEarlier(text, GetSkillDisplayName(skill), result);
-            return result;
+            result = FindEarlier(text, ModLocalization.Get(
+                "LOC_RepairWelderEquipmentRequirement"), result);
+            return FindEarlier(text, ModLocalization.Get(
+                "LOC_RepairLatheEquipmentRequirement"), result);
         }
 
         private static int FindEarlier(string text, string value, int current)
@@ -473,7 +477,8 @@ namespace Cms21GameplayPlus
             indicatorPaths = GetRequiredSkillIndicatorPaths(
                 requirementsMask);
             available = RepairabilityManager.AreRepairRequirementsSatisfied(
-                requirementsMask, repairLevel, unlockedSkillMask);
+                requirementsMask, repairLevel, unlockedSkillMask,
+                RepairabilityManager.GetAvailableEquipmentMask());
             return true;
         }
 
@@ -495,6 +500,12 @@ namespace Cms21GameplayPlus
                 if ((missingSkills & GetSkillMask(skill)) != 0)
                     requirements.Add(GetSkillDisplayName(skill));
             }
+            int missingEquipment = RepairabilityManager.GetMissingEquipmentMask(
+                requirementsMask, RepairabilityManager.GetAvailableEquipmentMask());
+            if ((missingEquipment & RepairabilityManager.WelderMask) != 0)
+                requirements.Add(ModLocalization.Get("LOC_RepairWelderEquipmentRequirement"));
+            if ((missingEquipment & RepairabilityManager.TurnerMask) != 0)
+                requirements.Add(ModLocalization.Get("LOC_RepairLatheEquipmentRequirement"));
             return requirements.Count > 0
                 ? string.Join("\n", requirements.ToArray())
                 : string.Empty;
@@ -505,7 +516,7 @@ namespace Cms21GameplayPlus
             repairCapabilityCached = false;
         }
 
-        private static bool TryGetCurrentRepairCapability(out int repairLevel,
+        internal static bool TryGetCurrentRepairCapability(out int repairLevel,
             out int unlockedSkillMask)
         {
             repairLevel = 0;
@@ -670,7 +681,7 @@ namespace Cms21GameplayPlus
             return upgradeSystem.IsUnlocked(id, 0, UpgradeType.Points);
         }
 
-        private static int GetBaseRepairLevel(UpgradeSystem upgradeSystem)
+        internal static int GetBaseRepairLevel(UpgradeSystem upgradeSystem)
         {
             string id = ResolveBaseRepairUpgradeId(upgradeSystem);
             if (string.IsNullOrEmpty(id)) {

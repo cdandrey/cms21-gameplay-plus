@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
@@ -8,9 +9,15 @@ using UnityEngine;
 #if NET6_0_OR_GREATER
 using Il2Cpp;
 using Il2CppCMS.Containers;
+using Il2CppCMS.UI;
+using Il2CppCMS.UI.Logic;
+using Il2CppCMS.UI.Windows;
 #else
 using CMS;
 using CMS.Containers;
+using CMS.UI;
+using CMS.UI.Logic;
+using CMS.UI.Windows;
 #endif
 
 namespace Cms21GameplayPlus
@@ -114,6 +121,57 @@ namespace Cms21GameplayPlus
 
         private static int strapInstanceId;
         private static Vector3 strapNativeScale;
+        private static readonly HashSet<long> latheCandidates = new HashSet<long>();
+        private static readonly HashSet<IntPtr> latheSelectionEntries = new HashSet<IntPtr>();
+        private static ChoosePartDownWindow latheSelectionWindow;
+
+        internal static void ResetSelection()
+        {
+            latheCandidates.Clear();
+            latheSelectionEntries.Clear();
+            latheSelectionWindow = null;
+        }
+
+        internal static bool IsLatheSelectionEntry(ChoosePartDownItem entry)
+        {
+            return GlobalState.IsGarageSceneActive && latheSelectionWindow != null &&
+                entry != null && latheSelectionEntries.Contains(entry.Pointer);
+        }
+
+        internal static void MarkLatheSelection(ChoosePartDownWindow window,
+            Il2CppSystem.Collections.Generic.List<ChoosePartDownItem> entries)
+        {
+            if (window == latheSelectionWindow) {
+                latheSelectionWindow = null;
+                latheSelectionEntries.Clear();
+            }
+            if (!GlobalState.IsGarageSceneActive || !RepairSkillsFeature.IsEnabled ||
+                !RepairabilityManager.RepairStationRoutingActive || entries == null ||
+                entries.Count == 0 || latheCandidates.Count == 0)
+                return;
+
+            bool matches = true;
+            for (int index = 0; index < entries.Count; index++) {
+                ChoosePartDownItem entry = entries[index];
+                Item item = entry != null && entry.BaseItem != null
+                    ? entry.BaseItem.TryCast<Item>() : null;
+                if (item == null || !latheCandidates.Contains(item.UID)) {
+                    matches = false;
+                    break;
+                }
+            }
+            latheCandidates.Clear();
+            if (!matches)
+                return;
+
+            latheSelectionWindow = window;
+            latheSelectionEntries.Clear();
+            for (int index = 0; index < entries.Count; index++) {
+                entries[index].IsLocked = true;
+                latheSelectionEntries.Add(entries[index].Pointer);
+            }
+            RepairSkillsFeature.MarkLockedRepairItems(entries);
+        }
 
         [HarmonyPatch(typeof(Inventory), nameof(Inventory.GetItemsForBrakeLathe))]
         [HarmonyPostfix]
@@ -126,30 +184,31 @@ namespace Cms21GameplayPlus
                 !RepairabilityManager.RepairStationRoutingActive)
                 return;
 
-            HashSet<Item> existing = new HashSet<Item>();
+            GameInventory gameInventory = Singleton<GameInventory>.Instance;
+            var existing = new HashSet<long>();
             for (int index = __result.Count - 1; index >= 0; index--) {
                 BaseItem baseItem = __result[index];
                 Item item = baseItem != null ? baseItem.TryCast<Item>() : null;
                 if (item == null || RepairabilityManager.GetRepairStation(
-                        item.ID) != RepairStation.Lathe) {
+                        item.ID) != RepairStation.Lathe || !existing.Add(item.UID)) {
                     __result.RemoveAt(index);
                     continue;
                 }
-                existing.Add(item);
             }
 
-            GameInventory gameInventory = Singleton<GameInventory>.Instance;
             foreach (Item item in __instance.items) {
                 if (item == null || RepairabilityManager.GetRepairStation(
                         item.ID) != RepairStation.Lathe ||
-                    !RepairabilityManager.HasRepairGroup(
-                        gameInventory, item.ID) ||
+                    !RepairabilityManager.HasRepairGroup(gameInventory, item.ID) ||
                     item.Condition <= GlobalData.JunkCondition ||
-                    item.Condition >= 1f || !existing.Add(item))
+                    item.Condition >= 1f || !existing.Add(item.UID))
                     continue;
 
                 __result.Add(item);
             }
+            latheCandidates.Clear();
+            if (RepairSkillsFeature.IsEnabled)
+                latheCandidates.UnionWith(existing);
         }
 
         [HarmonyPatch(typeof(LeanTween), nameof(LeanTween.value),
@@ -295,8 +354,9 @@ namespace Cms21GameplayPlus
                 return;
 
             float targetDiameter;
-            if (TryGetExtraPartTargetDiameter(brakeLathe.Item.ID,
-                out targetDiameter)) {
+            if (RepairabilityManager.RepairStationRoutingActive &&
+                TryGetExtraPartTargetDiameter(brakeLathe.Item.ID,
+                    out targetDiameter)) {
                 __1 = NativeCutterTargetZ -
                     (NativeReferenceDiameter - targetDiameter) * 0.5f;
             }
@@ -331,11 +391,31 @@ namespace Cms21GameplayPlus
 
         [HarmonyPatch(typeof(BrakeLatheLogic), nameof(BrakeLatheLogic.SetItem),
             new Type[] { typeof(Item), typeof(bool) })]
+        [HarmonyPrefix]
+        public static bool SetItemPrefix(Item __0)
+        {
+            if (!GlobalState.IsGarageSceneActive || __0 == null ||
+                !RepairSkillsFeature.IsEnabled || !RepairabilityManager.RepairStationRoutingActive ||
+                RepairabilityManager.GetRepairStation(__0.ID) != RepairStation.Lathe)
+                return true;
+
+            if (RepairSkillsFeature.TryGetCurrentRepairCapability(out int level, out int skills) &&
+                RepairabilityManager.AreRepairRequirementsSatisfied(
+                    RepairabilityManager.GetRepairRequirementsMask(__0.ID, Singleton<GameInventory>.Instance),
+                    level, skills, RepairabilityManager.GetAvailableEquipmentMask()))
+                return true;
+
+            return false;
+        }
+
+        [HarmonyPatch(typeof(BrakeLatheLogic), nameof(BrakeLatheLogic.SetItem),
+            new Type[] { typeof(Item), typeof(bool) })]
         [HarmonyPostfix]
         public static void SetItemPostfix(BrakeLatheLogic __instance, Item __0)
         {
-            if (!GlobalState.IsGarageSceneActive || __instance == null ||
-                __0 == null)
+            if (!GlobalState.IsGarageSceneActive ||
+                !RepairabilityManager.RepairStationRoutingActive || __instance == null ||
+                __0 == null || __instance.Item == null || __instance.Item.UID != __0.UID)
                 return;
 
             CaptureNativeStrapScale(__instance);
@@ -580,5 +660,26 @@ namespace Cms21GameplayPlus
         }
 
 
+    }
+
+    [HarmonyPatch]
+    internal static class BrakeLatheSelectionLockPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            foreach (MethodInfo method in AccessTools.GetDeclaredMethods(typeof(ChoosePartDownWindow))) {
+                ParameterInfo[] parameters = method.GetParameters();
+                if (method.Name == "Show" && parameters.Length > 0 &&
+                    parameters[0].ParameterType == typeof(Il2CppSystem.Collections.Generic.List<ChoosePartDownItem>))
+                    yield return method;
+            }
+        }
+
+        [HarmonyPrefix]
+        private static void Prefix(ChoosePartDownWindow __instance,
+            Il2CppSystem.Collections.Generic.List<ChoosePartDownItem> __0)
+        {
+            BrakeLatheExtensionsFeature.MarkLatheSelection(__instance, __0);
+        }
     }
 }

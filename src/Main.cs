@@ -132,6 +132,7 @@ namespace Cms21GameplayPlus
             }
 
             if (sceneName == "Menu") {
+                RepairabilityManager.ResetRepairEquipment();
                 GlobalState.GameManager = Singleton<GameManager>.Instance;
                 TryInitializeGameDataFeatures();
                 if (!repairabilityInitialized && !dataInitializationWorkerRunning)
@@ -141,6 +142,8 @@ namespace Cms21GameplayPlus
             JunkyardVehicleCountFeature.OnSceneInitialized(sceneName);
             AuctionCarPoolFeature.OnSceneInitialized(sceneName);
             EngineHoistPlacementFeature.OnSceneInitialized(sceneName);
+            BrakeLatheExtensionsFeature.ResetSelection();
+            RepairStationDecorFeature.OnSceneInitialized(sceneName);
         }
 
         public static void MarkProfileMemoryDirty()
