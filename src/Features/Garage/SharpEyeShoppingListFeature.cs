@@ -161,8 +161,6 @@ namespace Cms21GameplayPlus
             new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<int, List<string>> SystemSpecificationPartIdsCache =
             new Dictionary<int, List<string>>();
-        private static readonly Dictionary<int, int> SystemRequiredInspectionLevelCache =
-            new Dictionary<int, int>();
         private static readonly Dictionary<int, List<PartScript>> SystemWheelPartsCache =
             new Dictionary<int, List<PartScript>>();
         private static readonly Dictionary<int, List<PartScript>> SystemPartsCache =
@@ -348,7 +346,6 @@ namespace Cms21GameplayPlus
         private static float inspectionProblematicAddHintProgress;
         private static float inspectionAllAddHintProgress;
         private static int cachedInspectionSkillLevel = -1;
-        private static string cachedInspectionSkillId;
         private static readonly List<Collider>
             inspectionOverlayPointerColliders = new List<Collider>();
         private static readonly HashSet<int>
@@ -393,7 +390,6 @@ namespace Cms21GameplayPlus
             DestroySharpEyeCursorTimer();
             ClearPendingShoppingListQueue();
             SystemSpecificationPartIdsCache.Clear();
-            SystemRequiredInspectionLevelCache.Clear();
             SystemWheelPartsCache.Clear();
             SystemPartsCache.Clear();
             LoaderPartInstanceIds.Clear();
@@ -415,7 +411,6 @@ namespace Cms21GameplayPlus
             InspectionVisualSystem.Exit();
             ResetInspectionResetInput(true);
             cachedInspectionSkillLevel = -1;
-            cachedInspectionSkillId = null;
             DestroyInspectionSystemList();
             DestroyInspectionVehicleTitle();
             ResetInspectionVehicleProgressCache();
@@ -438,7 +433,6 @@ namespace Cms21GameplayPlus
             DestroySharpEyeCursorTimer();
             ClearPendingShoppingListQueue();
             SystemSpecificationPartIdsCache.Clear();
-            SystemRequiredInspectionLevelCache.Clear();
             SystemWheelPartsCache.Clear();
             SystemPartsCache.Clear();
             LoaderPartInstanceIds.Clear();
@@ -461,7 +455,6 @@ namespace Cms21GameplayPlus
             InspectionVisualSystem.Exit();
             ResetInspectionResetInput(true);
             cachedInspectionSkillLevel = -1;
-            cachedInspectionSkillId = null;
             DestroyInspectionSystemList();
             DestroyInspectionVehicleTitle();
             ResetInspectionVehicleProgressCache();
@@ -480,6 +473,11 @@ namespace Cms21GameplayPlus
             return HasAvailableInspectionPart(system, skillLevel);
         }
 
+        internal static void InvalidateInspectionSkillLevel()
+        {
+            cachedInspectionSkillLevel = -1;
+        }
+
         private static int GetInspectionSkillLevel()
         {
             if (cachedInspectionSkillLevel >= 0)
@@ -493,51 +491,20 @@ namespace Cms21GameplayPlus
             if (upgradeSystem == null)
                 return 0;
 
-            object upgrades = null;
             try {
-                upgrades = upgradeSystem.GetUpgrades(UpgradeType.Points);
-            } catch {
-            }
-            if (upgrades == null)
-                return 0;
-
-            object selected = null;
-            int selectedScore = 0;
-            VisitCollection(upgrades, delegate(object value) {
-                if (value == null)
-                    return;
-                string id = ToText(ReadMember(value, "ID"));
-                if (string.IsNullOrEmpty(id))
-                    return;
-                int score = GetInspectionSkillIdScore(id);
-                if (score <= selectedScore)
-                    return;
-                selectedScore = score;
-                selected = value;
-                cachedInspectionSkillId = id;
-            });
-
-            if (selected == null || selectedScore <= 0) {
-                cachedInspectionSkillLevel = 0;
+                int unlocked = 0;
+                for (int level = 0; level < MaximumInspectionSkillLevel; level++) {
+                    if (upgradeSystem.IsUnlocked("fast_examine", level,
+                            UpgradeType.Points))
+                        unlocked++;
+                }
+                cachedInspectionSkillLevel = unlocked;
                 return cachedInspectionSkillLevel;
+            } catch (Exception exception) {
+                ModLogger.Log("[GP-SHARPEYE] Skill lookup failed: " + exception,
+                    Types.LoggingLevels.Warning);
+                return 0;
             }
-
-            int unlocked = 0;
-            object unlockedLevels = null;
-            try {
-                unlockedLevels = upgradeSystem.GetUnlocked(
-                    cachedInspectionSkillId, UpgradeType.Points);
-            } catch {
-            }
-            if (unlockedLevels == null)
-                unlockedLevels = ReadMember(selected, "Unlocked");
-            VisitCollection(unlockedLevels, delegate(object value) {
-                if (ToBool(value))
-                    unlocked++;
-            });
-            cachedInspectionSkillLevel = Math.Max(0,
-                Math.Min(MaximumInspectionSkillLevel, unlocked));
-            return cachedInspectionSkillLevel;
         }
 
         internal static void ApplyInspectionSkillDescription(string key,
@@ -608,27 +575,6 @@ namespace Cms21GameplayPlus
                 source.Replace('.', ','), target.Replace('.', ','));
         }
 
-        private static int GetInspectionSkillIdScore(string id)
-        {
-            if (string.IsNullOrEmpty(id))
-                return 0;
-            string value = id.Replace("_", string.Empty).Replace("-",
-                string.Empty).Replace(" ", string.Empty);
-            if (value.IndexOf("timetoexaminepart",
-                    StringComparison.OrdinalIgnoreCase) >= 0)
-                return 120;
-            if (value.IndexOf("examin",
-                    StringComparison.OrdinalIgnoreCase) >= 0)
-                return 110;
-            if (value.IndexOf("inspect",
-                    StringComparison.OrdinalIgnoreCase) >= 0)
-                return 100;
-            if (value.IndexOf("diagnos",
-                    StringComparison.OrdinalIgnoreCase) >= 0)
-                return 90;
-            return 0;
-        }
-
         private static int GetRequiredInspectionSkillLevel(
             InteractiveObject system)
         {
@@ -637,14 +583,6 @@ namespace Cms21GameplayPlus
             if (IsWholeCarBodyObject(system) ||
                 IsBodyAggregateObject(GetCarLoader(system), system))
                 return 1;
-
-            int systemId;
-            if (!TryGetInstanceId(system, out systemId))
-                return 0;
-            int cached;
-            if (SystemRequiredInspectionLevelCache.TryGetValue(systemId,
-                    out cached))
-                return cached;
 
             int level = MaximumInspectionSkillLevel + 1;
             List<string> specification = GetSystemSpecificationPartIds(system);
@@ -659,7 +597,6 @@ namespace Cms21GameplayPlus
             }
             if (level > MaximumInspectionSkillLevel)
                 level = 0;
-            SystemRequiredInspectionLevelCache[systemId] = level;
             return level;
         }
 
@@ -1440,6 +1377,10 @@ namespace Cms21GameplayPlus
                 return;
             try {
                 part.UpdateShaderParams(true);
+                if (part.IsExamined && RepairabilityManager.IsNewlyRepairableCondition(
+                        part.Condition))
+                    SetInspectionSystemsOverlaySolidColor(part,
+                        RepairabilityManager.NewlyRepairableConditionColor);
                 part.Alpha1();
             } catch {
             }
@@ -1545,6 +1486,9 @@ namespace Cms21GameplayPlus
             foreach (Renderer renderer in
                 part.GetComponentsInChildren<Renderer>(true)) {
                 if (!IsValidUnityObject(renderer))
+                    continue;
+                if (renderer.GetComponentInParent<PartScript>() != part ||
+                    renderer.name.StartsWith("srubaDoFelg_", StringComparison.OrdinalIgnoreCase))
                     continue;
                 foreach (Material material in renderer.materials) {
                     if (material == null ||
@@ -5924,6 +5868,7 @@ namespace Cms21GameplayPlus
             if (targets == null || targets.Count == 0)
                 return;
 
+            RefreshObservedShoppingList();
             List<PurchaseKey> additions = new List<PurchaseKey>();
             foreach (KeyValuePair<PurchaseKey, int> entry in targets) {
                 PurchaseKey key = entry.Key;
@@ -5932,16 +5877,7 @@ namespace Cms21GameplayPlus
                     continue;
 
                 int currentCount;
-                int actualCount;
-                if (TryGetCurrentShopListCount(key, out actualCount)) {
-                    currentCount = Math.Max(0, actualCount);
-                    if (currentCount > 0)
-                        ObservedShopList[key] = currentCount;
-                    else
-                        ObservedShopList.Remove(key);
-                } else {
-                    ObservedShopList.TryGetValue(key, out currentCount);
-                }
+                ObservedShopList.TryGetValue(key, out currentCount);
                 int pendingCount;
                 PendingShoppingListCounts.TryGetValue(key, out pendingCount);
 
@@ -5952,37 +5888,29 @@ namespace Cms21GameplayPlus
             QueueShoppingListAdditions(additions);
         }
 
-        private static bool TryGetCurrentShopListCount(PurchaseKey key,
-            out int count)
+        private static void RefreshObservedShoppingList()
         {
-            count = 0;
-            if (key == null)
-                return false;
             try {
                 UIManager ui = UIManager.Get();
-                object shopListWindow = ReadMember(ui, "ShopListWindow");
-                object items = ReadMember(shopListWindow, "items");
-                if (items == null)
-                    return false;
-                int resultCount = 0;
-                VisitCollection(items, delegate(object value) {
-                    if (value == null)
-                        return;
-                    string id = ToText(ReadMember(value, "ID"));
-                    if (string.IsNullOrEmpty(id))
-                        return;
-                    PurchaseKey existing = CreateShopListKey(id,
-                        ReadMember(value, "AdditionalData"));
-                    if (!key.Equals(existing))
-                        return;
-                    resultCount += Math.Max(1,
-                        ToInt(ReadMember(value, "Amount"), 1));
-                });
-                count = resultCount;
-                return true;
-            } catch {
-                count = 0;
-                return false;
+                var window = ui != null ? ui.ShopListWindow : null;
+                if (window == null || window.items == null)
+                    return;
+
+                var counts = new Dictionary<PurchaseKey, int>();
+                foreach (ShopListItemData item in window.items) {
+                    if (item == null || string.IsNullOrEmpty(item.ID) ||
+                        item.Amount <= 0)
+                        continue;
+                    PurchaseKey key = CreateShopListKey(item.ID, item.AdditionalData);
+                    if (key != null)
+                        Increment(counts, key, item.Amount);
+                }
+                ObservedShopList.Clear();
+                foreach (KeyValuePair<PurchaseKey, int> entry in counts)
+                    ObservedShopList.Add(entry.Key, entry.Value);
+            } catch (Exception exception) {
+                ModLogger.Log("[GP-SHOPLIST] Count failed: " + exception,
+                    Types.LoggingLevels.Warning);
             }
         }
 
@@ -6012,11 +5940,13 @@ namespace Cms21GameplayPlus
 
         private static Color GetConditionPopupColor(float condition)
         {
-            if (condition < 0.15f)
+            if (condition < RepairabilityManager.GetMinimumRepairCondition())
                 return new Color(1f, 0f, 0f, 1f);
-            if (condition < 0.50f)
-                return new Color(1f, 0.451f, 0f, 1f);
-            if (condition < PerfectConditionThreshold)
+            const float YellowConditionStart = 0.50f;
+            const float GreenConditionStart = 0.80f;
+            if (condition < YellowConditionStart)
+                return RepairabilityManager.NewlyRepairableConditionColor;
+            if (condition < GreenConditionStart)
                 return new Color(1f, 0.851f, 0f, 1f);
             return Color.green;
         }
@@ -6141,7 +6071,18 @@ namespace Cms21GameplayPlus
         private static IEnumerator DrainShoppingListQueue(int generation)
         {
             int addedCount = 0;
+            bool nativeList = false;
             try {
+                if (generation == shoppingListGeneration &&
+                    IsInspectionSceneActive() && PendingShoppingListAdds.Count > 0) {
+                    int backendCount = AddShoppingListBatchThroughUi();
+                    if (backendCount >= 0) {
+                        addedCount = backendCount;
+                        ClearPendingShoppingListQueue();
+                        yield break;
+                    }
+                }
+                nativeList = true;
                 while (generation == shoppingListGeneration &&
                     IsInspectionSceneActive() &&
                     PendingShoppingListAdds.Count > 0) {
@@ -6158,8 +6099,52 @@ namespace Cms21GameplayPlus
             } finally {
                 if (generation == shoppingListGeneration) {
                     shoppingListWorkerRunning = false;
+                    if (nativeList && addedCount > 0) {
+                        try {
+                            UIManager ui = UIManager.Get();
+                            var window = ui != null ? ui.ShopListWindow : null;
+                            if (window != null) {
+                                window.Save();
+                            } else {
+                                addedCount = 0;
+                            }
+                        } catch (Exception exception) {
+                            ModLogger.Log("[GP-SHOPLIST] Native save failed: " +
+                                exception, Types.LoggingLevels.Warning);
+                            addedCount = 0;
+                        }
+                    }
                     ShowShoppingListBatchFeedback(addedCount);
                 }
+            }
+        }
+
+        private static int AddShoppingListBatchThroughUi()
+        {
+            Type backend = Type.GetType(
+                "Cms21UiPlus.ShoppingListBackend, CMS21UIPlus", false);
+            MethodInfo method = backend != null ? backend.GetMethod(
+                "AddItemsSilently", BindingFlags.Public | BindingFlags.Static,
+                null, new[] { typeof(ShopListItemData[]) }, null) : null;
+            if (method == null)
+                return -1;
+
+            try {
+                PurchaseKey[] keys = PendingShoppingListAdds.ToArray();
+                var additions = new ShopListItemData[keys.Length];
+                for (int index = 0; index < keys.Length; index++) {
+                    PurchaseKey key = keys[index];
+                    additions[index] = new ShopListItemData {
+                        ID = key.Id,
+                        Amount = 1,
+                        AdditionalData = CreateShoppingListAdditionalData(key),
+                    };
+                }
+                return (int)method.Invoke(null, new object[] { additions });
+            } catch (Exception exception) {
+                ModLogger.Log("[GP-SHOPLIST] UI+ batch failed: " + exception,
+                    Types.LoggingLevels.Warning);
+                return 0;
             }
         }
 
@@ -7582,7 +7567,9 @@ namespace Cms21GameplayPlus
 
                 Increment(ObservedShopList, key, 1);
                 return true;
-            } catch {
+            } catch (Exception exception) {
+                ModLogger.Log("[GP-SHOPLIST] Native add failed: " + exception,
+                    Types.LoggingLevels.Warning);
                 return false;
             }
         }
@@ -7593,15 +7580,14 @@ namespace Cms21GameplayPlus
             if (ui == null)
                 return false;
 
-            ShopListItemDataEx additionalData = null;
-            try {
-                GameScript game = GameScript.Get();
-                if (game != null)
-                    additionalData = game.GetAdditionalShopListItemData();
-            } catch {
-            }
-            if (additionalData == null)
-                additionalData = new ShopListItemDataEx();
+            return AddShoppingListItemSilently(ui, key,
+                CreateShoppingListAdditionalData(key));
+        }
+
+        private static ShopListItemDataEx CreateShoppingListAdditionalData(
+            PurchaseKey key)
+        {
+            var additionalData = new ShopListItemDataEx();
             additionalData.Reset();
             additionalData.Tire = key.Kind == PurchaseKind.Tire;
             additionalData.Rim = key.Kind == PurchaseKind.Rim;
@@ -7610,7 +7596,7 @@ namespace Cms21GameplayPlus
             additionalData.Profile = key.Profile;
             additionalData.ET = key.ET;
 
-            return AddShoppingListItemSilently(ui, key, additionalData);
+            return additionalData;
         }
 
         private static PurchaseKey CreateObservedKey(string id, string suffix)

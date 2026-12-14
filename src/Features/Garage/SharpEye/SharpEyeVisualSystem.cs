@@ -78,7 +78,6 @@ namespace Cms21GameplayPlus
                     (!activeLoaderValid || activeLoaderId != loaderId)) {
                     Exit();
                     SystemSpecificationPartIdsCache.Clear();
-                    SystemRequiredInspectionLevelCache.Clear();
                     SystemWheelPartsCache.Clear();
                     SystemPartsCache.Clear();
                     LoaderPartInstanceIds.Clear();

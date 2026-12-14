@@ -76,9 +76,14 @@ namespace Cms21GameplayPlus
         }
 
         [HarmonyPrefix]
-        private static bool Prefix(string __0, int __1, UpgradeType __2,
-            ref bool __result)
+        private static bool Prefix(UpgradeSystem __instance, string __0,
+            int __1, UpgradeType __2, ref bool __result)
         {
+            if (RepairSkillsFeature.UseMountSpeedForPartRemoval(__0, __2)) {
+                __result = __instance.IsUnlocked(RepairSkillsFeature.MountUpgradeId,
+                    __1, __2);
+                return false;
+            }
             bool unlocked;
             if (!WalkingSpeedFeature.TryGetUnlocked(__0, __1, __2,
                     out unlocked))
@@ -99,9 +104,14 @@ namespace Cms21GameplayPlus
         }
 
         [HarmonyPrefix]
-        private static bool Prefix(string __0, UpgradeType __1,
-            ref Il2CppStructArray<bool> __result)
+        private static bool Prefix(UpgradeSystem __instance, string __0,
+            UpgradeType __1, ref Il2CppStructArray<bool> __result)
         {
+            if (RepairSkillsFeature.UseMountSpeedForPartRemoval(__0, __1)) {
+                __result = __instance.GetUnlocked(RepairSkillsFeature.MountUpgradeId,
+                    __1);
+                return false;
+            }
             Il2CppStructArray<bool> unlocked;
             if (!WalkingSpeedFeature.TryGetUnlockedLevels(__0, __1,
                     out unlocked))

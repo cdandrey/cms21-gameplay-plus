@@ -90,8 +90,20 @@ Repair-group modifiers and brake-lathe processing duration remain independent se
 When `specializedRepairSkills` is enabled, CMS21 Gameplay+ replaces the six slots of the native
 walking-speed skill with Welder, Turner, Electrician, Composite Specialist, Glazier and Tailor.
 The skill column is shown top-to-bottom as Tailor, Glazier, Composite Specialist, Electrician,
-Turner and Welder. All six specializations are independent, cost 8 skill points each and can be
-learned in any order.
+Turner and Welder. All six specializations are independent, cost 8 skill points each by default
+and can be learned in any order. The Skills settings group allows changing each specialization cost
+individually, as well as the six Sharp Eye level costs (default 1–6 points). All skill
+costs are limited to 1–255 points. With CMS21 Settings+, the three skill sections
+expand independently and each Jeweler level displays its cost and reduction in one row.
+
+`modifiedJewelerSkill` replaces the native part-removal skill with six Jeweler levels when
+repair specializations and specialized repair stations are enabled. Each level has a configurable
+skill point cost (default 1–6) and an additional minimum repair-condition reduction (default
+1 percentage point). Levels 1–4 allow 1–2 percentage points of reduction, and levels 5–6
+allow 1–3. Reductions from unlocked levels are cumulative, up to 14 percentage points
+(1% remaining with the native 15% threshold). Disabling Jeweler restores the native
+part-removal skill. Settings are applied
+when the next gameplay location is loaded.
 
 `Repairability.cfg` is evaluated per part when game data is initialized. `NonRepairable` has
 absolute priority; overlapping `Repairability1..Repairability6` entries use the highest level. A
@@ -258,14 +270,14 @@ When specialized repair stations are active, the brake-lathe part list is driven
 ## In-game mod settings
 
 The mod provides `configs/CMS21GameplayPlus.ui-settings.json` for the shared in-game mod
-settings interface supplied by CMS21 UI+. Integration is declarative: CMS21 Gameplay+ does not
-reference `CMS21UIPlus.dll`, implement an interface or expose a provider class. CMS21 UI+ reads
+settings interface supplied by CMS21 Settings+. Integration is declarative: CMS21 Gameplay+ does not
+reference `CMS21SettingsPlus.dll`, implement an interface or expose a provider class. CMS21 Settings+ reads
 the manifest and the declared TOML configuration file without calling into the Gameplay+ DLL.
 
-The manifest contains its own English and Russian setting names and descriptions. If CMS21 UI+
+The manifest contains its own English and Russian setting names and descriptions. If CMS21 Settings+
 is not installed, CMS21 Gameplay+ continues to use `CMS21GameplayPlus.cfg` normally.
 
-`applyMode` is descriptive: CMS21 UI+ writes the configuration but does not notify, reload or
+`applyMode` is descriptive: CMS21 Settings+ writes the configuration but does not notify, reload or
 invoke CMS21 Gameplay+.
 
 ## Configuration and runtime files
@@ -276,7 +288,7 @@ Current templates and UI manifest:
 - `configs/CMS21GameplayPlus.ui-settings.json` — in-game settings groups, labels and metadata;
 - `configs/Repairability.cfg` — custom repairability groups and overrides;
 - `configs/SharpEyeInspection.cfg` — Sharp Eye inspection levels and per-level speed bonuses.
-- `resources/SkillIndicators/*.png` — icons for the six repair skills that replace the native walking-speed skill slots.
+- `resources/SkillIndicators/*.png` — icons for the six repair specializations and six Jeweler levels.
 
 At runtime they are installed under:
 
@@ -286,7 +298,7 @@ At runtime they are installed under:
 
 `ProfileMemory.dat` is generated in that directory and stores only profile-specific garage-door
 state. `CMS21GameplayPlus.cfg.bak` can exist temporarily when the configuration is saved through
-the CMS21 UI+ Mods menu and contains the previous configuration. It is deleted when the Mods
+the CMS21 Settings+ Mods menu and contains the previous configuration. It is deleted when the Mods
 menu closes, but can remain after an abnormal termination. Do not commit or package either
 generated file.
 

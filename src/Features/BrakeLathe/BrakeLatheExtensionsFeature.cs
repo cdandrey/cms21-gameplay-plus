@@ -196,11 +196,12 @@ namespace Cms21GameplayPlus
                 }
             }
 
+            float threshold = RepairabilityManager.GetMinimumRepairCondition();
             foreach (Item item in __instance.items) {
                 if (item == null || RepairabilityManager.GetRepairStation(
                         item.ID) != RepairStation.Lathe ||
                     !RepairabilityManager.HasRepairGroup(gameInventory, item.ID) ||
-                    item.Condition <= GlobalData.JunkCondition ||
+                    item.Condition < threshold ||
                     item.Condition >= 1f || !existing.Add(item.UID))
                     continue;
 

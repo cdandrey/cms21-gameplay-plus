@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System;
 using UnityEngine;
 
 #if NET6_0_OR_GREATER
@@ -13,6 +15,20 @@ namespace Cms21GameplayPlus
         private static class NativeInspectionModeReplacement
         {
             private static int lastTickFrame = -1;
+            private sealed class WheelBoltMaterialSnapshot
+            {
+                internal Renderer Renderer;
+                internal Material[] Materials;
+                internal Color?[,] Colors;
+                internal MaterialPropertyBlock Block;
+                internal MaterialPropertyBlock[] MaterialBlocks;
+            }
+
+            private static readonly List<WheelBoltMaterialSnapshot>
+                wheelMaterialSnapshots = new List<WheelBoltMaterialSnapshot>();
+            private static readonly string[] wheelMaterialColorProperties = {
+                "_Color", "_BaseColor", "_UnlitColor", "_SolidColor"
+            };
             private static bool failSafeExitPending;
             private static int proximityLoaderId = -1;
             private static bool proximityReady;
@@ -69,8 +85,13 @@ namespace Cms21GameplayPlus
 
                 sharpEyeEntryPending = true;
                 CarLoader entryLoader = GetHoveredCarLoader(null);
-                if (IsValidUnityObject(entryLoader))
+                if (IsValidUnityObject(entryLoader)) {
+                    if (!examineModeSessionActive) {
+                        inspectionResetLoader = entryLoader;
+                        CaptureWheelMaterialSnapshots(entryLoader);
+                    }
                     CaptureFreeViewEntryPartVisuals(entryLoader);
+                }
 
                 bool fromBodyDisassembly =
                     currentMode == gameMode.GarageDisassemble ||
@@ -112,7 +133,9 @@ namespace Cms21GameplayPlus
                     }
                     if (wasActive && !examineModeSessionActive)
                         EndSession();
-                } catch {
+                } catch (Exception exception) {
+                    ModLogger.Log("[GP-SHARPEYE] Mode transition failed: " + exception,
+                        Types.LoggingLevels.Warning);
                     failSafeExitPending = examineModeSessionActive;
                     if (!failSafeExitPending)
                         examineModeSessionActive = false;
@@ -218,7 +241,9 @@ namespace Cms21GameplayPlus
                     InspectionPresentationSystem.Update(hover, targetState,
                         skillLevel);
                     InspectionUiSystem.Tick(hover, targetState, skillLevel);
-                } catch {
+                } catch (Exception exception) {
+                    ModLogger.Log("[GP-SHARPEYE] Inspection update failed: " + exception,
+                        Types.LoggingLevels.Warning);
                     if (failSafeExitPending) {
                         failSafeExitPending = false;
                         examineModeSessionActive = false;
@@ -420,6 +445,82 @@ namespace Cms21GameplayPlus
                 } catch {
                 }
                 return null;
+            }
+
+            private static void CaptureWheelMaterialSnapshots(CarLoader loader)
+            {
+                wheelMaterialSnapshots.Clear();
+                try {
+                    HashSet<int> seen = new HashSet<int>();
+                    foreach (string name in WheelHandleMemberNames) {
+                        GameObject handle = GetWheelHandle(loader, name);
+                        if (!IsValidUnityObject(handle))
+                            continue;
+                        foreach (Renderer renderer in
+                            handle.GetComponentsInChildren<Renderer>(true)) {
+                            int id;
+                            if (!TryGetInstanceId(renderer, out id) ||
+                                !renderer.name.StartsWith("srubaDoFelg_", StringComparison.OrdinalIgnoreCase) ||
+                                !seen.Add(id))
+                                continue;
+                            Material[] materials = renderer.sharedMaterials;
+                            var snapshot = new WheelBoltMaterialSnapshot {
+                                Renderer = renderer,
+                                Materials = materials,
+                                Colors = new Color?[materials.Length, wheelMaterialColorProperties.Length],
+                                Block = new MaterialPropertyBlock(),
+                                MaterialBlocks = new MaterialPropertyBlock[materials.Length]
+                            };
+                            renderer.GetPropertyBlock(snapshot.Block);
+                            for (int index = 0; index < materials.Length; index++) {
+                                Material material = materials[index];
+                                var block = new MaterialPropertyBlock();
+                                renderer.GetPropertyBlock(block, index);
+                                snapshot.MaterialBlocks[index] = block;
+                                if (!IsValidUnityObject(material))
+                                    continue;
+                                for (int property = 0; property < wheelMaterialColorProperties.Length; property++) {
+                                    string nameOfProperty = wheelMaterialColorProperties[property];
+                                    if (material.HasProperty(nameOfProperty))
+                                        snapshot.Colors[index, property] = material.GetColor(nameOfProperty);
+                                }
+                            }
+                            wheelMaterialSnapshots.Add(snapshot);
+                        }
+                    }
+                } catch (Exception exception) {
+                    ModLogger.Log("[GP-SHARPEYE] Wheel bolt capture failed: " + exception,
+                        Types.LoggingLevels.Warning);
+                }
+            }
+
+            private static void RestoreWheelMaterialSnapshots()
+            {
+                foreach (WheelBoltMaterialSnapshot snapshot in wheelMaterialSnapshots) {
+                    if (!IsValidUnityObject(snapshot.Renderer))
+                        continue;
+                    try {
+                        snapshot.Renderer.sharedMaterials = snapshot.Materials;
+                        snapshot.Renderer.SetPropertyBlock(snapshot.Block);
+                        for (int index = 0; index < snapshot.Materials.Length; index++) {
+                            snapshot.Renderer.SetPropertyBlock(snapshot.MaterialBlocks[index], index);
+                            Material material = snapshot.Materials[index];
+                            if (!IsValidUnityObject(material))
+                                continue;
+                            for (int property = 0; property < wheelMaterialColorProperties.Length; property++) {
+                                Color? color = snapshot.Colors[index, property];
+                                string nameOfProperty = wheelMaterialColorProperties[property];
+                                if (color.HasValue && material.HasProperty(nameOfProperty) &&
+                                    material.GetColor(nameOfProperty) != color.Value)
+                                    material.SetColor(nameOfProperty, color.Value);
+                            }
+                        }
+                    } catch (Exception exception) {
+                        ModLogger.Log("[GP-SHARPEYE] Wheel bolt restore failed: " + exception,
+                            Types.LoggingLevels.Warning);
+                    }
+                }
+                wheelMaterialSnapshots.Clear();
             }
 
             private static void CaptureFreeViewEntryPartVisuals(
@@ -803,11 +904,12 @@ namespace Cms21GameplayPlus
                 InspectionSystemsCache.Clear();
                 SystemPartsCache.Clear();
                 SystemWheelPartsCache.Clear();
+                SystemSpecificationPartIdsCache.Clear();
+                LoaderPartInstanceIds.Clear();
                 bodySelectionCamera = null;
                 if (inspectionResetHintSource == null)
                     inspectionResetHintSourceSearchAttempted = false;
                 cachedInspectionSkillLevel = -1;
-                cachedInspectionSkillId = null;
                 inspectionSystemListDirty = true;
                 ResetInspectionVehicleProgressCache();
                 HideNativeExamineHint();
@@ -823,6 +925,8 @@ namespace Cms21GameplayPlus
                 ResetProximity();
                 InspectionInputSystem.Reset();
                 InspectionVisualSystem.Exit();
+                RestoreWheelMaterialSnapshots();
+                inspectionResetLoader = null;
                 InspectionUiSystem.OnExit();
                 DestroySharpEyeCursorTimer();
                 InspectionPresentationSystem.Clear();

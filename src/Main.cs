@@ -237,6 +237,7 @@ namespace Cms21GameplayPlus
                 return;
             try {
                 settingsPreferences.LoadFromFile();
+                RepairSkillsFeature.OnSettingsReloaded();
             } catch (Exception exception) {
                 ModLogger.Log("[Settings] Failed to reload settings." +
                     NewLine + exception, Types.LoggingLevels.Warning);

@@ -73,6 +73,50 @@ namespace Cms21GameplayPlus
         public bool modifiedSharpEyeSkill = true;
         [Tomlet.Attributes.TomlInlineComment("Enable repair specializations and their part requirements")]
         public bool specializedRepairSkills = true;
+        [Tomlet.Attributes.TomlInlineComment("Enable the Jeweler skill (requires specialized repair skills and stations)")]
+        public bool modifiedJewelerSkill = true;
+        [Tomlet.Attributes.TomlInlineComment("Sharp Eye level 1 skill point cost")]
+        public int sharpEyeLevel1Cost = 1;
+        [Tomlet.Attributes.TomlInlineComment("Sharp Eye level 2 skill point cost")]
+        public int sharpEyeLevel2Cost = 2;
+        [Tomlet.Attributes.TomlInlineComment("Sharp Eye level 3 skill point cost")]
+        public int sharpEyeLevel3Cost = 3;
+        [Tomlet.Attributes.TomlInlineComment("Sharp Eye level 4 skill point cost")]
+        public int sharpEyeLevel4Cost = 4;
+        [Tomlet.Attributes.TomlInlineComment("Sharp Eye level 5 skill point cost")]
+        public int sharpEyeLevel5Cost = 5;
+        [Tomlet.Attributes.TomlInlineComment("Sharp Eye level 6 skill point cost")]
+        public int sharpEyeLevel6Cost = 6;
+        public int welderSkillCost = 8;
+        public int turnerSkillCost = 8;
+        public int electricianSkillCost = 8;
+        public int compositeSkillCost = 8;
+        public int glazierSkillCost = 8;
+        public int tailorSkillCost = 8;
+        [Tomlet.Attributes.TomlInlineComment("Jeweler level 1 skill point cost")]
+        public int jewelerLevel1Cost = 1;
+        [Tomlet.Attributes.TomlInlineComment("Jeweler level 1 additional repair threshold reduction in percentage points")]
+        public int jewelerLevel1Reduction = 1;
+        [Tomlet.Attributes.TomlInlineComment("Jeweler level 2 skill point cost")]
+        public int jewelerLevel2Cost = 2;
+        [Tomlet.Attributes.TomlInlineComment("Jeweler level 2 additional repair threshold reduction in percentage points")]
+        public int jewelerLevel2Reduction = 1;
+        [Tomlet.Attributes.TomlInlineComment("Jeweler level 3 skill point cost")]
+        public int jewelerLevel3Cost = 3;
+        [Tomlet.Attributes.TomlInlineComment("Jeweler level 3 additional repair threshold reduction in percentage points")]
+        public int jewelerLevel3Reduction = 1;
+        [Tomlet.Attributes.TomlInlineComment("Jeweler level 4 skill point cost")]
+        public int jewelerLevel4Cost = 4;
+        [Tomlet.Attributes.TomlInlineComment("Jeweler level 4 additional repair threshold reduction in percentage points")]
+        public int jewelerLevel4Reduction = 1;
+        [Tomlet.Attributes.TomlInlineComment("Jeweler level 5 skill point cost")]
+        public int jewelerLevel5Cost = 5;
+        [Tomlet.Attributes.TomlInlineComment("Jeweler level 5 additional repair threshold reduction in percentage points")]
+        public int jewelerLevel5Reduction = 1;
+        [Tomlet.Attributes.TomlInlineComment("Jeweler level 6 skill point cost")]
+        public int jewelerLevel6Cost = 6;
+        [Tomlet.Attributes.TomlInlineComment("Jeweler level 6 additional repair threshold reduction in percentage points")]
+        public int jewelerLevel6Reduction = 1;
         [Tomlet.Attributes.TomlInlineComment("Credit cost for part tuning, based on the tuned and original part price difference")]
         public PartTuningCreditCostLevel partTuningCreditCost = PartTuningCreditCostLevel.Cheap;
         [Tomlet.Attributes.TomlInlineComment("Material cost for part tuning, as a percentage of its credit cost")]
@@ -102,6 +146,42 @@ namespace Cms21GameplayPlus
         public bool allowPartsTravelWhenVehicleStorageIsFull = true;
         [Tomlet.Attributes.TomlInlineComment("Relocate the engine hoist next to the engine stand")]
         public bool relocateEngineHoistNearStand = false;
+
+        internal int[] GetSharpEyeCosts()
+        {
+            return new[] {
+                sharpEyeLevel1Cost, sharpEyeLevel2Cost,
+                sharpEyeLevel3Cost, sharpEyeLevel4Cost,
+                sharpEyeLevel5Cost, sharpEyeLevel6Cost
+            };
+        }
+
+        internal int[] GetSpecializationCosts()
+        {
+            return new[] {
+                welderSkillCost, turnerSkillCost,
+                electricianSkillCost, compositeSkillCost,
+                glazierSkillCost, tailorSkillCost
+            };
+        }
+
+        internal int[] GetJewelerCosts()
+        {
+            return new[] {
+                jewelerLevel1Cost, jewelerLevel2Cost,
+                jewelerLevel3Cost, jewelerLevel4Cost,
+                jewelerLevel5Cost, jewelerLevel6Cost
+            };
+        }
+
+        internal int[] GetJewelerReductions()
+        {
+            return new[] {
+                jewelerLevel1Reduction, jewelerLevel2Reduction,
+                jewelerLevel3Reduction, jewelerLevel4Reduction,
+                jewelerLevel5Reduction, jewelerLevel6Reduction
+            };
+        }
     }
 
     public static class GlobalConfig

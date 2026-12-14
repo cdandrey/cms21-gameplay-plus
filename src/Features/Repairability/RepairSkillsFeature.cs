@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.UI;
 
 #if NET6_0_OR_GREATER
 using Il2Cpp;
@@ -13,6 +14,7 @@ using Il2CppCMS.UI.Helpers;
 using Il2CppCMS.UI.Logic;
 using Il2CppCMS.UI.Logic.Upgrades;
 using Il2CppCMS.UI.Windows;
+using Il2CppCMS.UI.Windows.Base;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 #else
 using CMS;
@@ -22,6 +24,7 @@ using CMS.UI.Helpers;
 using CMS.UI.Logic;
 using CMS.UI.Logic.Upgrades;
 using CMS.UI.Windows;
+using CMS.UI.Windows.Base;
 using UnhollowerBaseLib;
 #endif
 
@@ -31,6 +34,11 @@ namespace Cms21GameplayPlus
     {
         public static bool IsEnabled {
             get { return RepairSkillsFeature.IsEnabled; }
+        }
+
+        public static float GetMinimumRepairCondition()
+        {
+            return RepairabilityManager.GetMinimumRepairCondition();
         }
 
         public static int GetRepairRequirementsMask(string partId)
@@ -76,8 +84,11 @@ namespace Cms21GameplayPlus
     internal static class RepairSkillsFeature
     {
         internal const int SkillCount = 6;
-        internal const int RepairSkillCost = 8;
+        private const string SharpEyeUpgradeId = "fast_examine";
         private const string SkillIdPrefix = "cms21gp_repair_skill_";
+        private const string JewelerUpgradeId = "cms21gp_jeweler";
+        internal const string MountUpgradeId = "fast_mount";
+        internal const string PartRemoveUpgradeId = "fast_partremove";
         private static readonly string[] SkillIds = {
             SkillIdPrefix + "1",
             SkillIdPrefix + "2",
@@ -116,6 +127,19 @@ namespace Cms21GameplayPlus
         private static bool skillSetupFailureLogged;
         private static bool skillIconFailureLogged;
         private static bool repairCapabilityCached;
+        private static int cachedJewelerReduction = -1;
+        private static Upgrade sharpEyeCostOverride;
+        private static Il2CppStructArray<int> nativeSharpEyeCosts;
+        private static readonly Action[] RestoreJewelerSlots = new Action[SkillCount];
+        private static readonly Sprite[] JewelerSprites = new Sprite[SkillCount];
+        private static readonly string[] JewelerTitleKeys = {
+            "LOC_JewelerLevel1Name",
+            "LOC_JewelerLevel2Name",
+            "LOC_JewelerLevel3Name",
+            "LOC_JewelerLevel4Name",
+            "LOC_JewelerLevel5Name",
+            "LOC_JewelerLevel6Name"
+        };
         private static int cachedRepairLevel;
         private static int cachedUnlockedSkillMask;
         private static SkillsTab activeSkillsTab;
@@ -129,22 +153,103 @@ namespace Cms21GameplayPlus
             }
         }
 
+        internal static bool IsJewelerEnabled
+        {
+            get {
+                return IsEnabled && Main.SettingsEntry.Value.specializedRepairStations &&
+                    Main.SettingsEntry.Value.modifiedJewelerSkill;
+            }
+        }
+
         internal static void EnsureUpgrades(UpgradeSystem upgradeSystem)
         {
-            if (!IsEnabled || upgradeSystem == null)
+            if (Main.SettingsEntry == null || upgradeSystem == null)
                 return;
 
-            Il2CppSystem.Collections.Generic.List<Upgrade> upgrades =
-                upgradeSystem.UpgradesForPoints;
+            var upgrades = upgradeSystem.UpgradesForPoints;
             if (upgrades == null)
                 return;
 
-            for (int skill = 1; skill <= SkillCount; skill++) {
-                string id = GetSkillId(skill);
-                if (FindUpgrade(upgrades, id) != null)
-                    continue;
-                upgrades.Add(CreateUpgrade(id));
+            Settings settings = Main.SettingsEntry.Value;
+            ApplySharpEyeCosts(upgrades, settings);
+            if (!IsEnabled)
+                return;
+
+            int[] specializationCosts = settings.GetSpecializationCosts();
+            for (int skill = 1; skill <= SkillCount; skill++)
+                EnsureCustomUpgrade(upgrades, GetSkillId(skill),
+                    new[] { specializationCosts[skill - 1] });
+
+            EnsureCustomUpgrade(upgrades, JewelerUpgradeId,
+                settings.GetJewelerCosts());
+        }
+
+        internal static void OnSettingsReloaded()
+        {
+            InvalidateRepairCapabilityCache();
+            EnsureUpgrades(GetUpgradeSystem());
+        }
+
+        private static void ApplySharpEyeCosts(
+            Il2CppSystem.Collections.Generic.List<Upgrade> upgrades,
+            Settings settings)
+        {
+            Upgrade upgrade = FindUpgrade(upgrades, SharpEyeUpgradeId);
+            if (upgrade == null || upgrade.Cost == null)
+                return;
+
+            if (!settings.modifiedSharpEyeSkill) {
+                if (sharpEyeCostOverride != null &&
+                    upgrade.Pointer == sharpEyeCostOverride.Pointer)
+                    upgrade.Cost = nativeSharpEyeCosts;
+                sharpEyeCostOverride = null;
+                nativeSharpEyeCosts = null;
+                return;
             }
+
+            int[] costs = settings.GetSharpEyeCosts();
+            if (upgrade.Cost.Length != costs.Length)
+                return;
+            if (sharpEyeCostOverride == null ||
+                upgrade.Pointer != sharpEyeCostOverride.Pointer) {
+                sharpEyeCostOverride = upgrade;
+                nativeSharpEyeCosts = upgrade.Cost;
+            }
+            ApplyUpgradeCosts(upgrade, costs);
+        }
+
+        private static void EnsureCustomUpgrade(
+            Il2CppSystem.Collections.Generic.List<Upgrade> upgrades,
+            string id, int[] costs)
+        {
+            Upgrade upgrade = FindUpgrade(upgrades, id);
+            if (upgrade == null) {
+                upgrade = new Upgrade();
+                upgrade.ID = id;
+                upgrade.Unlocked = new Il2CppStructArray<bool>(costs.Length);
+                ApplyUpgradeCosts(upgrade, costs);
+                upgrades.Add(upgrade);
+            } else
+                ApplyUpgradeCosts(upgrade, costs);
+        }
+
+        private static void ApplyUpgradeCosts(Upgrade upgrade, int[] configuredCosts)
+        {
+            const int MinimumSkillPointCost = 1;
+            const int MaximumSkillPointCost = byte.MaxValue;
+            var current = upgrade.Cost;
+            bool changed = current == null || current.Length != configuredCosts.Length;
+            for (int index = 0; !changed && index < configuredCosts.Length; index++)
+                changed = current[index] != Math.Max(MinimumSkillPointCost,
+                    Math.Min(MaximumSkillPointCost, configuredCosts[index]));
+            if (!changed)
+                return;
+
+            var costs = new Il2CppStructArray<int>(configuredCosts.Length);
+            for (int index = 0; index < configuredCosts.Length; index++)
+                costs[index] = Math.Max(MinimumSkillPointCost,
+                    Math.Min(MaximumSkillPointCost, configuredCosts[index]));
+            upgrade.Cost = costs;
         }
 
         internal static bool IsCustomSkillId(string id)
@@ -157,6 +262,9 @@ namespace Cms21GameplayPlus
         {
             if (!IsEnabled || upgradeSystem == null ||
                 string.IsNullOrEmpty(id) || level < 0)
+                return false;
+            if ((id == PartRemoveUpgradeId && IsJewelerEnabled) ||
+                (id == JewelerUpgradeId && (!IsJewelerEnabled || level >= SkillCount)))
                 return false;
             if (IsCustomSkillId(id)) {
                 EnsureUpgrades(upgradeSystem);
@@ -222,8 +330,14 @@ namespace Cms21GameplayPlus
 
         internal static void PrepareSkillsTab(SkillsTab tab)
         {
-            if (!IsEnabled || tab == null)
+            if (tab == null)
                 return;
+            if (!IsJewelerEnabled) {
+                for (int level = 0; level < RestoreJewelerSlots.Length; level++) {
+                    RestoreJewelerSlots[level]?.Invoke();
+                    RestoreJewelerSlots[level] = null;
+                }
+            }
             UpgradeSystem upgradeSystem = tab.upgradeSystem ?? GetUpgradeSystem();
             if (upgradeSystem == null)
                 return;
@@ -253,9 +367,66 @@ namespace Cms21GameplayPlus
                 UpgradeItem item = skillItems[skill - 1];
                 ConfigureSkillItem(item, skill, sprites[skill - 1]);
             }
+            if (IsJewelerEnabled)
+                ConfigureJewelerItems(tab.upgradeItems);
             ApplySkillStates(tab.upgradeItems, upgradeSystem);
             EnsureDescriptionArea(tab);
             ApplyDescription(tab);
+        }
+
+        private static void ConfigureJewelerItems(
+            Il2CppReferenceArray<UpgradeItem> items)
+        {
+            for (int level = 0; level < SkillCount; level++) {
+                if (JewelerSprites[level] == null)
+                    JewelerSprites[level] = LoadSkillSprite(CreateSkillIndicatorPath(
+                        "SI_SkillJeweler" + (level + 1) + ".png"));
+                if (JewelerSprites[level] == null) {
+                    LogSkillSetupFailure("Jeweler indicators were not found");
+                    return;
+                }
+            }
+            for (int index = 0; index < items.Length; index++) {
+                UpgradeItem item = items[index];
+                if (item == null || (item.UpgradeID != PartRemoveUpgradeId &&
+                    item.UpgradeID != JewelerUpgradeId))
+                    continue;
+                int level = item.UpgradeLevel;
+                if (level < 0 || level >= SkillCount)
+                    continue;
+                if (item.UpgradeID == PartRemoveUpgradeId) {
+                    var nativeLockedBy = item.lockedBy;
+                    var nativeRelatedUpgrade = item.relatedUpgrade;
+                    Sprite nativeSprite = item.icon != null ? item.icon.sprite : null;
+                    Sprite nativeOverride = item.icon != null ? item.icon.overrideSprite : null;
+                    RestoreJewelerSlots[level] = () => {
+                        if (item == null || item.UpgradeID != JewelerUpgradeId)
+                            return;
+                        item.upgradeID = PartRemoveUpgradeId;
+                        item.lockedBy = nativeLockedBy;
+                        item.relatedUpgrade = nativeRelatedUpgrade;
+                        if (item.icon != null) {
+                            item.icon.sprite = nativeSprite;
+                            item.icon.overrideSprite = nativeOverride;
+                        }
+                    };
+                }
+                item.upgradeID = JewelerUpgradeId;
+                item.lockedBy = null;
+                item.relatedUpgrade =
+                    new Il2CppSystem.Collections.Generic.List<UpgradeItem>();
+                if (item.icon != null) {
+                    item.icon.sprite = JewelerSprites[level];
+                    item.icon.overrideSprite = JewelerSprites[level];
+                }
+            }
+        }
+
+        internal static bool UseMountSpeedForPartRemoval(string id,
+            UpgradeType type)
+        {
+            return IsJewelerEnabled && type == UpgradeType.Points &&
+                id == PartRemoveUpgradeId;
         }
 
         private static void EnsureDescriptionArea(SkillsTab tab)
@@ -278,7 +449,32 @@ namespace Cms21GameplayPlus
         {
             if (!IsEnabled || tab == null || tab.currentUpgradeItem == null)
                 return false;
-            int skill = GetSkillNumber(tab.currentUpgradeItem.UpgradeID);
+            string id = tab.currentUpgradeItem.UpgradeID;
+            int level = tab.currentUpgradeItem.UpgradeLevel;
+            if (IsJewelerEnabled && (id == JewelerUpgradeId || id == MountUpgradeId)) {
+                if (level < 0 || level >= SkillCount)
+                    return false;
+                if (id == JewelerUpgradeId && tab.upgradeTitle != null)
+                    tab.upgradeTitle.text = ModLocalization.Get(
+                        JewelerTitleKeys[level]);
+                if (tab.upgradeDesc != null) {
+                    if (id == JewelerUpgradeId) {
+                        int[] reductions = Main.SettingsEntry.Value.GetJewelerReductions();
+                        int total = 0;
+                        for (int index = 0; index <= level; index++)
+                            total += NormalizeReduction(index, reductions[index]);
+                        tab.upgradeDesc.text = string.Format(ModLocalization.Get(
+                            "LOC_JewelerDescription"),
+                            NormalizeReduction(level, reductions[level]), total);
+                    } else {
+                        string description = ModLocalization.Get("LOC_CombinedMountDescription");
+                        if (!tab.upgradeDesc.text.Contains(description))
+                            tab.upgradeDesc.text += "\n" + description;
+                    }
+                }
+                return true;
+            }
+            int skill = GetSkillNumber(id);
             if (skill == 0)
                 return false;
 
@@ -514,6 +710,47 @@ namespace Cms21GameplayPlus
         internal static void InvalidateRepairCapabilityCache()
         {
             repairCapabilityCached = false;
+            cachedJewelerReduction = -1;
+            SharpEyeShoppingListFeature.InvalidateInspectionSkillLevel();
+        }
+
+        private static int NormalizeReduction(int level, int value)
+        {
+            const int MinimumReductionPercentagePoints = 1;
+            const int RegularReductionMaximum = 2;
+            const int AdvancedReductionMaximum = 3;
+            const int AdvancedReductionFirstLevel = 4;
+            int maximum = level < AdvancedReductionFirstLevel
+                ? RegularReductionMaximum : AdvancedReductionMaximum;
+            return Math.Max(MinimumReductionPercentagePoints,
+                Math.Min(maximum, value));
+        }
+
+        internal static int GetJewelerReduction()
+        {
+            if (!IsJewelerEnabled)
+                return 0;
+            if (cachedJewelerReduction >= 0)
+                return cachedJewelerReduction;
+
+            UpgradeSystem upgradeSystem = GetUpgradeSystem();
+            if (upgradeSystem == null)
+                return 0;
+
+            Upgrade upgrade = FindUpgrade(upgradeSystem.UpgradesForPoints,
+                JewelerUpgradeId);
+            cachedJewelerReduction = 0;
+            if (upgrade == null || upgrade.Unlocked == null)
+                return cachedJewelerReduction;
+
+            int[] reductions = Main.SettingsEntry.Value.GetJewelerReductions();
+            for (int level = 0; level < Math.Min(reductions.Length,
+                    upgrade.Unlocked.Length); level++) {
+                if (upgrade.Unlocked[level])
+                    cachedJewelerReduction += NormalizeReduction(level,
+                        reductions[level]);
+            }
+            return cachedJewelerReduction;
         }
 
         internal static bool TryGetCurrentRepairCapability(out int repairLevel,
@@ -642,19 +879,6 @@ namespace Cms21GameplayPlus
                     return index + 1;
             }
             return 0;
-        }
-
-        private static Upgrade CreateUpgrade(string id)
-        {
-            Upgrade upgrade = new Upgrade();
-            upgrade.ID = id;
-            Il2CppStructArray<int> costs = new Il2CppStructArray<int>(1);
-            costs[0] = RepairSkillCost;
-            upgrade.Cost = costs;
-            Il2CppStructArray<bool> unlocked = new Il2CppStructArray<bool>(1);
-            unlocked[0] = false;
-            upgrade.Unlocked = unlocked;
-            return upgrade;
         }
 
         private static Upgrade FindUpgrade(
@@ -967,8 +1191,9 @@ namespace Cms21GameplayPlus
         }
 
         [HarmonyPostfix]
-        private static void Postfix()
+        private static void Postfix(UpgradeSystem __instance)
         {
+            RepairSkillsFeature.EnsureUpgrades(__instance);
             RepairSkillsFeature.InvalidateRepairCapabilityCache();
         }
     }
@@ -983,8 +1208,9 @@ namespace Cms21GameplayPlus
         }
 
         [HarmonyPostfix]
-        private static void Postfix()
+        private static void Postfix(UpgradeSystem __instance)
         {
+            RepairSkillsFeature.EnsureUpgrades(__instance);
             RepairSkillsFeature.InvalidateRepairCapabilityCache();
         }
     }
@@ -1120,6 +1346,57 @@ namespace Cms21GameplayPlus
             RepairSkillsFeature.MarkLockedRepairItems(__result);
         }
     }
+    internal static class RepairConditionCardColors
+    {
+        internal static void Apply(Transform root, float condition)
+        {
+            if (root == null || !RepairabilityManager.IsNewlyRepairableCondition(condition))
+                return;
+            Transform target = root.Find("Condition");
+            Image image = target != null ? target.GetComponent<Image>() : null;
+            const float RedIndicatorSecondaryChannelLimit = 0.25f;
+            if (image != null && image.color.r > image.color.g &&
+                image.color.g < RedIndicatorSecondaryChannelLimit &&
+                image.color.b < RedIndicatorSecondaryChannelLimit) {
+                Color color = RepairabilityManager.NewlyRepairableConditionColor;
+                color.a = image.color.a;
+                image.color = color;
+            }
+        }
+
+        internal static void Apply(InventoryItem row, BaseItem baseItem)
+        {
+            if (row == null || baseItem == null)
+                return;
+            Item item = baseItem.TryCast<Item>();
+            if (item != null)
+                Apply(row.transform, item.Condition);
+        }
+    }
+
+    [HarmonyPatch(typeof(BaseInventory), "FillItem",
+        new Type[] { typeof(BaseItem), typeof(InventoryItem) })]
+    internal static class RepairConditionInventoryCardPatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(BaseItem __0, InventoryItem __1)
+        {
+            RepairConditionCardColors.Apply(__1, __0);
+        }
+    }
+
+    [HarmonyPatch(typeof(PartInspectorWindow), "Prepare")]
+    internal static class RepairConditionInspectorCardPatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(PartInspectorWindow __instance, PartScript __0)
+        {
+            if (__instance != null && __0 != null && __0.IsExamined)
+                RepairConditionCardColors.Apply(__instance.transform.Find("Inspector"),
+                    __0.Condition);
+        }
+    }
+
     [HarmonyPatch(typeof(ItemHelper), nameof(ItemHelper.FillChoosePartDownItem))]
     internal static class RepairSkillRepairCardPatch
     {
@@ -1127,6 +1404,8 @@ namespace Cms21GameplayPlus
         private static void Postfix(ChoosePartDownItem __0, InventoryItem __1)
         {
             RepairSkillsFeature.ApplyRepairLockDescription(__1, __0);
+            if (__0 != null)
+                RepairConditionCardColors.Apply(__1, __0.BaseItem);
         }
     }
 

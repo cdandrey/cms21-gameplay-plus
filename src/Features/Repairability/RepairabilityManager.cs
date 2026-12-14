@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Tomlet;
+using UnityEngine;
 
 #if NET6_0_OR_GREATER
 using Il2Cpp;
@@ -127,6 +128,30 @@ namespace Cms21GameplayPlus
             get { return activeRepairStation; }
         }
         private static RepairStation activeRepairStation = RepairStation.Default;
+
+        public static float GetMinimumRepairCondition()
+        {
+            float nativeMinimum = GlobalData.JunkCondition;
+            if (!RepairStationRoutingActive)
+                return nativeMinimum;
+
+            int reduction = RepairSkillsFeature.GetJewelerReduction();
+            if (reduction == 0)
+                return nativeMinimum;
+
+            const float PercentScale = 100f;
+            int nativePercent = (int)Math.Round(nativeMinimum * PercentScale);
+            return Math.Max(0, nativePercent - reduction) / PercentScale;
+        }
+
+        internal static readonly Color NewlyRepairableConditionColor =
+            new Color(1f, 0.451f, 0f, 1f);
+
+        internal static bool IsNewlyRepairableCondition(float condition)
+        {
+            return condition < GlobalData.JunkCondition &&
+                condition >= GetMinimumRepairCondition();
+        }
 
         internal static int GetRepairRequirementsMask(string partID,
             GameInventory inventory)
@@ -610,13 +635,14 @@ namespace Cms21GameplayPlus
                     existing.Add(item.UID);
             }
 
+            float threshold = GetMinimumRepairCondition();
             foreach (Item item in inventory.items) {
                 if (item == null || GetRepairStation(item.ID) != activeRepairStation)
                     continue;
 
                 if (!HasRepairGroup(catalog, item.ID))
                     continue;
-                if (item.Condition <= GlobalData.JunkCondition || item.Condition >= 1f)
+                if (item.Condition < threshold || item.Condition >= 1f)
                     continue;
                 if (!existing.Add(item.UID))
                     continue;
