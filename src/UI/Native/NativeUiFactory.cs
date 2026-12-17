@@ -235,8 +235,8 @@ namespace Cms21GameplayPlus
         internal struct NativeProgressTableRow
         {
             public string Name;
+            public int ExaminedCount;
             public int AvailableCount;
-            public int MaximumCount;
             public int ProgressPercent;
             public float ProgressFill;
         }
@@ -4011,10 +4011,10 @@ namespace Cms21GameplayPlus
                 NativeProgressTableNumberWidth, false);
             AddNativeProgressTableName(rowRect, textSource, row.Name);
             AddNativeProgressTableBadge(rowRect, backgroundSource,
-                textSource, "AvailableMaximum",
-                Mathf.Max(0, row.AvailableCount).ToString(
+                textSource, "ExaminedAvailable",
+                Mathf.Max(0, row.ExaminedCount).ToString(
                     CultureInfo.InvariantCulture) + " / " +
-                Mathf.Max(0, row.MaximumCount).ToString(
+                Mathf.Max(0, row.AvailableCount).ToString(
                     CultureInfo.InvariantCulture),
                 -(NativeProgressTableProgressWidth +
                     NativeProgressTableCountWidth + 2f),
@@ -4524,6 +4524,37 @@ namespace Cms21GameplayPlus
                 return;
             ItemHelper.FillInventoryItemDetails(item, card, false,
                 ChoosePartUpWindowType.Mount);
+        }
+
+        internal static Text CreateNativeHoverCounter(Text source, string name)
+        {
+            if (source == null)
+                return null;
+            Canvas canvas = source.GetComponentInParent<Canvas>();
+            if (canvas == null)
+                return null;
+
+            GameObject root = CreateUiObject(name, source.transform.parent);
+            Text text = root.AddComponent<Text>();
+            TextStyle textStyle = new TextStyle();
+            textStyle.Capture(source);
+            textStyle.Apply(text);
+            text.color = Color.white;
+            text.raycastTarget = false;
+
+            RectTransform sourceRect = source.rectTransform;
+            RectTransform rect = text.rectTransform;
+            RectStyle rectStyle = new RectStyle();
+            rectStyle.Capture(sourceRect);
+            rectStyle.Apply(rect);
+            rect.SetParent(canvas.rootCanvas.transform, true);
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = sourceRect.rect.size;
+            rect.position = sourceRect.TransformPoint(new Vector3(0f,
+                -sourceRect.rect.height, 0f));
+            rect.SetAsLastSibling();
+            root.SetActive(false);
+            return text;
         }
 
         internal static Text CloneNativeText(Text source, Transform parent,

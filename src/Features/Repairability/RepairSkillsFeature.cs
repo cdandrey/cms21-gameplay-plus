@@ -9,6 +9,7 @@ using UnityEngine.UI;
 #if NET6_0_OR_GREATER
 using Il2Cpp;
 using Il2CppCMS.Containers;
+using Il2CppCMS.Helpers;
 using Il2CppCMS.UI;
 using Il2CppCMS.UI.Helpers;
 using Il2CppCMS.UI.Logic;
@@ -19,6 +20,7 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 #else
 using CMS;
 using CMS.Containers;
+using CMS.Helpers;
 using CMS.UI;
 using CMS.UI.Helpers;
 using CMS.UI.Logic;
@@ -528,7 +530,8 @@ namespace Cms21GameplayPlus
         }
 
         internal static void MarkLockedRepairItems(
-            Il2CppSystem.Collections.Generic.List<ChoosePartDownItem> items)
+            Il2CppSystem.Collections.Generic.List<ChoosePartDownItem> items,
+            RepairStation station)
         {
             if (!IsEnabled || items == null || items.Count == 0)
                 return;
@@ -541,6 +544,7 @@ namespace Cms21GameplayPlus
                 return;
 
             int equipment = RepairabilityManager.GetAvailableEquipmentMask();
+            float threshold = RepairabilityManager.GetMinimumRepairCondition();
             for (int index = 0; index < items.Count; index++) {
                 ChoosePartDownItem entry = items[index];
                 BaseItem baseItem = entry != null ? entry.BaseItem : null;
@@ -548,11 +552,9 @@ namespace Cms21GameplayPlus
                 if (item == null)
                     continue;
 
-                int requirementsMask = RepairSkillRules
-                    .GetRepairRequirementsMask(item.ID, inventory);
-                entry.IsLocked =
-                    !RepairabilityManager.AreRepairRequirementsSatisfied(
-                        requirementsMask, repairLevel, unlockedMask, equipment);
+                entry.IsLocked = !RepairabilityManager.CanRepairAtStation(
+                    item, station, inventory, threshold, repairLevel, unlockedMask,
+                    equipment);
             }
         }
 
@@ -1342,26 +1344,35 @@ namespace Cms21GameplayPlus
         private static void Postfix(ref Il2CppSystem.Collections.Generic.List<
             ChoosePartDownItem> __result)
         {
-            RepairabilityManager.FilterDefaultRepairStationItems(__result);
-            RepairSkillsFeature.MarkLockedRepairItems(__result);
+            RepairStation station = RepairabilityManager.ActiveRepairStation;
+            RepairabilityManager.FilterRepairStationItems(__result, station);
+            RepairSkillsFeature.MarkLockedRepairItems(__result, station);
         }
     }
     internal static class RepairConditionCardColors
     {
+        internal static Color Resolve(float condition, Color nativeColor)
+        {
+            const float RedIndicatorSecondaryChannelLimit = 0.25f;
+            if (!RepairabilityManager.IsNewlyRepairableCondition(condition) ||
+                nativeColor.r <= nativeColor.g ||
+                nativeColor.g >= RedIndicatorSecondaryChannelLimit ||
+                nativeColor.b >= RedIndicatorSecondaryChannelLimit)
+                return nativeColor;
+
+            Color color = RepairabilityManager.NewlyRepairableConditionColor;
+            color.a = nativeColor.a;
+            return color;
+        }
+
         internal static void Apply(Transform root, float condition)
         {
-            if (root == null || !RepairabilityManager.IsNewlyRepairableCondition(condition))
+            if (root == null)
                 return;
             Transform target = root.Find("Condition");
             Image image = target != null ? target.GetComponent<Image>() : null;
-            const float RedIndicatorSecondaryChannelLimit = 0.25f;
-            if (image != null && image.color.r > image.color.g &&
-                image.color.g < RedIndicatorSecondaryChannelLimit &&
-                image.color.b < RedIndicatorSecondaryChannelLimit) {
-                Color color = RepairabilityManager.NewlyRepairableConditionColor;
-                color.a = image.color.a;
-                image.color = color;
-            }
+            if (image != null)
+                image.color = Resolve(condition, image.color);
         }
 
         internal static void Apply(InventoryItem row, BaseItem baseItem)
@@ -1370,18 +1381,18 @@ namespace Cms21GameplayPlus
                 return;
             Item item = baseItem.TryCast<Item>();
             if (item != null)
-                Apply(row.transform, item.Condition);
+                Apply(row.transform, item.ConditionToShow);
         }
     }
 
-    [HarmonyPatch(typeof(BaseInventory), "FillItem",
-        new Type[] { typeof(BaseItem), typeof(InventoryItem) })]
-    internal static class RepairConditionInventoryCardPatch
+    [HarmonyPatch(typeof(UIHelper), nameof(UIHelper.ConditionToColor),
+        new Type[] { typeof(float) })]
+    internal static class RepairConditionColorPatch
     {
         [HarmonyPostfix]
-        private static void Postfix(BaseItem __0, InventoryItem __1)
+        private static void Postfix(float __0, ref Color __result)
         {
-            RepairConditionCardColors.Apply(__1, __0);
+            __result = RepairConditionCardColors.Resolve(__0, __result);
         }
     }
 

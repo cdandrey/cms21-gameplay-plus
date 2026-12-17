@@ -1,5 +1,3 @@
-using HarmonyLib;
-
 #if NET6_0_OR_GREATER
 using Il2Cpp;
 using Il2CppCMS.UI.Logic;
@@ -14,11 +12,8 @@ using CMS.UI.Windows;
 
 namespace Cms21GameplayPlus
 {
-    [HarmonyPatch]
     public static class PartRepairMinigameBypass
     {
-        [HarmonyPatch(typeof(RepairPartWindow), nameof(RepairPartWindow.StartMiniGame))]
-        [HarmonyPostfix]
         public static void StartMiniGamePostfix(RepairPartWindow __instance)
         {
             if (!MinigameBypassFeature.IsCurrentRepairEnabled)

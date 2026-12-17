@@ -65,6 +65,7 @@
     <Compile Include="src\Features\Repairability\PartTuningMiniGame.cs" />
     <Compile Include="src\Features\Repairability\PartTuningBrakeDiscMountFeature.cs" />
     <Compile Include="src\Infrastructure\ModLogger.cs" />
+    <Compile Include="src\Infrastructure\ProfileUserData.cs" />
     <Compile Include="src\Infrastructure\ModLocalization.cs" />
     <Compile Include="src\Infrastructure\UnityEventUtility.cs" />
     <Compile Include="src\Features\Garage\EngineHoistPlacementFeature.cs" />

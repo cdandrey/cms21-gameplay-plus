@@ -594,34 +594,68 @@ namespace Cms21GameplayPlus
             activeRepairStation = station;
         }
 
-        internal static void FilterDefaultRepairStationItems(
-            Il2CppSystem.Collections.Generic.List<ChoosePartDownItem> items)
+        internal static bool IsRepairCandidate(Item item, RepairStation station,
+            GameInventory catalog, float threshold)
+        {
+            if (item == null || GetRepairStation(item.ID) != station)
+                return false;
+
+            if (!HasRepairGroup(catalog, item.ID) &&
+                (CustomRepairabilityActive || station != RepairStation.Lathe ||
+                    !IsRepairable(item)))
+                return false;
+
+            float condition = item.ConditionToShow;
+            return condition >= threshold && condition < 1f;
+        }
+
+        internal static bool CanRepairAtStation(Item item, RepairStation station,
+            GameInventory catalog, float threshold, int repairLevel,
+            int unlockedSpecializations, int equipmentMask)
+        {
+            return item != null &&
+                (!RepairStationRoutingActive ||
+                    IsRepairCandidate(item, station, catalog, threshold)) &&
+                AreRepairRequirementsSatisfied(GetRepairRequirementsMask(item.ID, catalog),
+                    repairLevel, unlockedSpecializations, equipmentMask);
+        }
+
+        internal static bool CanRepairAtStation(Item item, RepairStation station)
+        {
+            GameInventory catalog = Singleton<GameInventory>.Instance;
+            return catalog != null &&
+                RepairSkillsFeature.TryGetCurrentRepairCapability(out int level, out int skills) &&
+                CanRepairAtStation(item, station, catalog, GetMinimumRepairCondition(),
+                    level, skills, GetAvailableEquipmentMask());
+        }
+
+        internal static void FilterRepairStationItems(
+            Il2CppSystem.Collections.Generic.List<ChoosePartDownItem> items,
+            RepairStation station)
         {
             if (!RepairStationRoutingActive || items == null)
                 return;
 
+            GameInventory catalog = Singleton<GameInventory>.Instance;
+            float threshold = GetMinimumRepairCondition();
             for (int index = items.Count - 1; index >= 0; index--) {
                 ChoosePartDownItem entry = items[index];
                 BaseItem baseItem = entry != null ? entry.BaseItem : null;
                 Item item = baseItem != null ? baseItem.TryCast<Item>() : null;
-                if (item == null)
-                    continue;
-
-                RepairStation station = GetRepairStation(item.ID);
-                if (station != activeRepairStation)
+                if (!IsRepairCandidate(item, station, catalog, threshold))
                     items.RemoveAt(index);
             }
 
-            AppendMissingRepairItems(items);
+            AppendMissingRepairItems(items, station, catalog, threshold);
         }
 
         private static void AppendMissingRepairItems(
-            Il2CppSystem.Collections.Generic.List<ChoosePartDownItem> items)
+            Il2CppSystem.Collections.Generic.List<ChoosePartDownItem> items,
+            RepairStation station, GameInventory catalog, float threshold)
         {
             GameManager manager = GlobalState.GameManager;
             if (manager == null)
                 manager = Singleton<GameManager>.Instance;
-            GameInventory catalog = Singleton<GameInventory>.Instance;
             Inventory inventory = manager != null ? manager.Inventory : null;
             if (inventory == null || catalog == null)
                 return;
@@ -635,16 +669,9 @@ namespace Cms21GameplayPlus
                     existing.Add(item.UID);
             }
 
-            float threshold = GetMinimumRepairCondition();
             foreach (Item item in inventory.items) {
-                if (item == null || GetRepairStation(item.ID) != activeRepairStation)
-                    continue;
-
-                if (!HasRepairGroup(catalog, item.ID))
-                    continue;
-                if (item.Condition < threshold || item.Condition >= 1f)
-                    continue;
-                if (!existing.Add(item.UID))
+                if (!IsRepairCandidate(item, station, catalog, threshold) ||
+                    !existing.Add(item.UID))
                     continue;
 
                 var entry = new ChoosePartDownItem(item);

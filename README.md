@@ -101,7 +101,12 @@ repair specializations and specialized repair stations are enabled. Each level h
 skill point cost (default 1–6) and an additional minimum repair-condition reduction (default
 1 percentage point). Levels 1–4 allow 1–2 percentage points of reduction, and levels 5–6
 allow 1–3. Reductions from unlocked levels are cumulative, up to 14 percentage points
-(1% remaining with the native 15% threshold). Disabling Jeweler restores the native
+(1% remaining with the native 15% threshold). Condition indicators using the native
+condition-color mapping show newly repairable condition values in orange, including
+inventory and junkyard item cards. All specialized repair stations, including the brake lathe,
+use the same eligibility rules for configured repairability, station routing, displayed condition
+(the lower of condition and dent values), skills and equipment. These rules also gate starting
+repair. Disabling Jeweler restores the native
 part-removal skill. Settings are applied
 when the next gameplay location is loaded.
 
@@ -221,9 +226,29 @@ the actual text width instead of reserving a fixed-width block. Examination hold
 when the active vehicle
 leaves the camera view or the player moves beyond the reduced proximity limit. Exhaust and downpipe
 systems become available at level 3.
+Loaded-vehicle object caches are invalidated when the loaded vehicle root is destroyed or replaced.
+Temporarily inactive vehicle roots are not treated as removed. Inspection reads the native examined
+flags directly for mechanical parts. Body parts use a nine-character bit mask in the live CarPart's
+AdditionalString: bit 0 belongs to UI+ job marking, bit 1 records examination, and bits 2-8 record
+condition in whole percent, least significant bit first. Invalid examination data or a changed
+installed body-part condition requires examination again. A body part successfully mounted from
+the inventory is immediately marked as examined with its installed condition. The body-part hover card
+also covers seats, rear benches and steering wheels, including the interior assembly/disassembly modes.
+The same body-part hover card is available in Sharp Eye body and interior views and when hovering
+examined exterior or interior parts from outside the car in the garage, junkyard and barns.
+Free-view mechanical inspection and the Expert examination requirement are preserved.
+Body examination data is stored per profile in the mod's `user data` JSON file, keyed by factory
+license plate, model, configuration and physical part slot. Examination is restored after vehicle
+reconstruction or a restart; the UI+ marking bit is preserved. No game save format or load/save
+method is changed. The hold timer belongs to the active
+inspection action, not the vehicle.
 
-The shopping list is prepared for the selected system. Missing configured parts participate in the
-same replacement calculation as installed parts, while compatible 100% parts already available in
+The shopping list uses examined parts available at the current Sharp Eye level. Add problematic
+parts selects parts below the average condition of examined installed parts (body, interior and
+mechanical), minus 20% of that average (margin rounded up to whole percent), regardless of job
+requirements. Expert mode also displays Sharp Eye inspection and shopping list feedback without
+restoring the general game hints. Both shopping list actions include discovered missing configured
+parts in all inspection views, independently of their condition. Compatible 100% parts already available in
 the player inventory or unlocked warehouses are deducted before anything is added. Rims and tires
 keep their exact wheel dimensions, and entries already present in the current shopping list are not
 duplicated.
@@ -250,7 +275,7 @@ duplicated.
 
 For animated brake-lathe modes, the loop sound starts fading during the final second. Extra gear, pulley and flywheel models are aligned to the spindle axis and scaled for brake-lathe display, with cutter travel and the processing ring matched to their diameter. The processing ring is hidden when the repair cycle finishes. `Off` completes the repair immediately without running the processing animation or loop sound.
 
-When specialized repair stations are active, the brake-lathe part list is driven by `RepairStationLathe` in `Repairability.cfg`. Native lathe parts are retained only when assigned to that station; configured additional parts are added when their effective repair group allows repair. Parts with missing skill or equipment requirements remain visible as locked entries. Otherwise the native part list is unchanged. The hard-coded category switches previously used for drums, gears, flywheels and pulleys are no longer used.
+When specialized repair stations are active, the brake-lathe part list is driven by `RepairStationLathe` in `Repairability.cfg`. Native and additional lathe parts use the same eligibility rules as the other repair stations. Parts with missing skill or equipment requirements remain visible as locked entries. Otherwise the native part list is unchanged. The hard-coded category switches previously used for drums, gears, flywheels and pulleys are no longer used.
 
 ### Interface and state
 

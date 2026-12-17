@@ -36,7 +36,7 @@
   "LOC_SharpEyeGroupElectrical": "Электрооборудование",
   "LOC_SharpEyeGroupExhaust": "Выхлопная система",
   "LOC_SharpEyeSystemHeaderName": "Система",
-  "LOC_SharpEyeSystemHeaderAvailable": "Доступно\n/ всего",
+  "LOC_SharpEyeSystemHeaderAvailable": "Осмотрено\n/ доступно",
   "LOC_SharpEyeSystemHeaderProgress": "%",
   "LOC_JewelerName": "Ювелир",
   "LOC_JewelerLevel1Name": "Ювелир-новичок",

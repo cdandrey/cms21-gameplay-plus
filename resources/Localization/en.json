@@ -36,7 +36,7 @@
   "LOC_SharpEyeGroupElectrical": "Electrical Equipment",
   "LOC_SharpEyeGroupExhaust": "Exhaust System",
   "LOC_SharpEyeSystemHeaderName": "System",
-  "LOC_SharpEyeSystemHeaderAvailable": "Available\n/ total",
+  "LOC_SharpEyeSystemHeaderAvailable": "Examined\n/ available",
   "LOC_SharpEyeSystemHeaderProgress": "%",
   "LOC_JewelerName": "Jeweler",
   "LOC_JewelerLevel1Name": "Novice Jeweler",

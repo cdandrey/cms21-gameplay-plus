@@ -66,6 +66,7 @@ namespace Cms21GameplayPlus
         {
             if (!initialized)
                 return;
+            SharpEyeShoppingListFeature.SaveInspectionUserData();
             SaveProfileMemory();
             ModLogger.Log(BuildInfo.ShortName + " stopped.", Types.LoggingLevels.Normal);
             ModLogger.Shutdown();
@@ -82,6 +83,8 @@ namespace Cms21GameplayPlus
             GlobalState.IsGarageSceneActive = garageStillLoaded;
             GlobalState.IsJunkyardSceneActive = junkyardStillLoaded;
             GlobalState.IsBarnSceneActive = barnStillLoaded;
+            if (sceneName == "garage" || sceneName == "Junkyard" || sceneName == "Barn")
+                SharpEyeShoppingListFeature.SaveInspectionUserData();
             if (sceneName == "garage")
                 SaveProfileMemory();
             if (!garageStillLoaded)

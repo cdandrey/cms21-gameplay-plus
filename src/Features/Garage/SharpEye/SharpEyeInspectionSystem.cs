@@ -47,20 +47,11 @@ namespace Cms21GameplayPlus
 
                 if (!hover.IsBody || !IsValidUnityObject(hover.Loader))
                     return result;
-                BodyPassState bodyState = GetBodyPassState(hover.Loader);
-                if (bodyState == null || bodyState.Total <= 0)
-                    return result;
-                if (InspectionInputSystem.IsBodyViewActive) {
-                    GetBodyGroupProgress(hover.Loader,
-                        InspectionInputSystem.IsInteriorViewActive,
-                        out result.Examined, out result.Available);
-                    result.Full = result.Available;
-                } else {
-                    result.Available = bodyState.Total;
-                    result.Full = bodyState.Total;
-                    result.Examined = System.Math.Min(result.Available,
-                        bodyState.ExaminedSlots.Count);
-                }
+                GetBodyProgress(hover.Loader,
+                    InspectionInputSystem.IsBodyViewActive ?
+                        (bool?)InspectionInputSystem.IsInteriorViewActive : null,
+                    out result.Examined, out result.Available);
+                result.Full = result.Available;
                 result.Completed = result.Available > 0 &&
                     result.Examined >= result.Available;
                 return result;
@@ -94,20 +85,13 @@ namespace Cms21GameplayPlus
                         isFirstStep ? hover.BodySlot : null, true);
                 if (!IsValidUnityObject(hover.System))
                     return false;
-                SystemPassState state = GetSystemPassState(hover.System);
-                return state != null && UpdateManualCustomHold(
-                    hover.System, state,
+                return UpdateManualCustomHold(hover.System,
                     isFirstStep ? hover.Part : null, includeMissingParts);
             }
 
-            internal static void CancelExamineHold(InspectionHoverState hover)
+            internal static void CancelExamineHold()
             {
-                if (hover.IsBody && IsValidUnityObject(hover.Loader)) {
-                    ResetBodyHold(GetBodyPassState(hover.Loader));
-                    return;
-                }
-                if (IsValidUnityObject(hover.System))
-                    ResetManualCustomHold(GetSystemPassState(hover.System));
+                ResetExaminationHold();
             }
 
             internal static bool HasVehicleProgress(CarLoader loader)

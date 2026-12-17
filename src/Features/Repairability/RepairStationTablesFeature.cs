@@ -520,12 +520,29 @@ namespace Cms21GameplayPlus
     }
 
     [HarmonyPatch(typeof(RepairPartWindow), "StartMiniGame")]
-    internal static class RepairStationTablesRepairSoundPatch
+    internal static class RepairStationTablesRepairStartPatch
     {
         [HarmonyPrefix]
-        private static void Prefix()
+        private static bool Prefix(RepairPartWindow __instance, out bool __state)
         {
-            RepairStationSoundFeature.StartRepairSound();
+            __state = true;
+            if (RepairabilityManager.RepairStationRoutingActive) {
+                var entry = __instance.choosePartDownWindow.GetCurrentItem(out int index);
+                Item item = entry != null && entry.BaseItem != null
+                    ? entry.BaseItem.TryCast<Item>() : null;
+                __state = RepairabilityManager.CanRepairAtStation(item,
+                    RepairabilityManager.ActiveRepairStation);
+            }
+            if (__state)
+                RepairStationSoundFeature.StartRepairSound();
+            return __state;
+        }
+
+        [HarmonyPostfix]
+        private static void Postfix(RepairPartWindow __instance, bool __state)
+        {
+            if (__state)
+                PartRepairMinigameBypass.StartMiniGamePostfix(__instance);
         }
     }
 

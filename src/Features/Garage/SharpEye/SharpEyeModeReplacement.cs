@@ -26,6 +26,8 @@ namespace Cms21GameplayPlus
 
             private static readonly List<WheelBoltMaterialSnapshot>
                 wheelMaterialSnapshots = new List<WheelBoltMaterialSnapshot>();
+            private static readonly HashSet<int> wheelMaterialSnapshotIds =
+                new HashSet<int>();
             private static readonly string[] wheelMaterialColorProperties = {
                 "_Color", "_BaseColor", "_UnlitColor", "_SolidColor"
             };
@@ -109,7 +111,7 @@ namespace Cms21GameplayPlus
 
             internal static void OnGameModeChanged(gameMode currentMode)
             {
-                if (GlobalState.IsGarageSceneActive)
+                if (IsInspectionSceneActive())
                     CaptureFreeViewPartInspectorTemplate();
 
                 if (!IsInspectionSceneActive()) {
@@ -182,8 +184,10 @@ namespace Cms21GameplayPlus
 
                     InspectionInputSystem.UpdateFreeViewToggle(skillLevel);
                     if (InspectionInputSystem.IsFreeViewActive) {
-                        if (IsValidUnityObject(loader))
+                        if (IsValidUnityObject(loader) && inspectionResetLoader != loader) {
+                            NativeInspectionModeReplacement.CaptureWheelMaterialSnapshots(loader);
                             inspectionResetLoader = loader;
+                        }
                         capturedExamineSystem = null;
                         InspectionVisualSystem.Exit();
                         PartScript freeViewPart = ResolveFreeViewPart(raycast,
@@ -301,7 +305,7 @@ namespace Cms21GameplayPlus
 
             private static void CaptureFreeViewPartInspectorTemplate()
             {
-                if (!GlobalState.IsGarageSceneActive ||
+                if (!IsInspectionSceneActive() ||
                     IsValidUnityObject(freeViewPartInspectorTemplate))
                     return;
 
@@ -348,7 +352,15 @@ namespace Cms21GameplayPlus
                 }
             }
 
-            private static object EnsureFreeViewPartInspector(UIManager ui)
+            internal static object GetBodyCardInspectorTemplate()
+            {
+                CaptureFreeViewPartInspectorTemplate();
+                if (!IsValidUnityObject(freeViewPartInspectorTemplate))
+                    return null;
+                return CreateFreeViewPartInspectorWrapper(freeViewPartInspectorTemplate);
+            }
+
+            internal static object EnsureFreeViewPartInspector(UIManager ui)
             {
                 object inspector = ReadMember(ui, "PartInspector");
                 UnityEngine.Object inspectorObject =
@@ -395,7 +407,7 @@ namespace Cms21GameplayPlus
                 }
             }
 
-            private static void ApplyFreeViewPartInspectorLayout(
+            internal static void ApplyFreeViewPartInspectorLayout(
                 GameObject gameObject)
             {
                 RectTransform rect = gameObject.GetComponent<RectTransform>();
@@ -447,11 +459,9 @@ namespace Cms21GameplayPlus
                 return null;
             }
 
-            private static void CaptureWheelMaterialSnapshots(CarLoader loader)
+            internal static void CaptureWheelMaterialSnapshots(CarLoader loader)
             {
-                wheelMaterialSnapshots.Clear();
                 try {
-                    HashSet<int> seen = new HashSet<int>();
                     foreach (string name in WheelHandleMemberNames) {
                         GameObject handle = GetWheelHandle(loader, name);
                         if (!IsValidUnityObject(handle))
@@ -461,7 +471,7 @@ namespace Cms21GameplayPlus
                             int id;
                             if (!TryGetInstanceId(renderer, out id) ||
                                 !renderer.name.StartsWith("srubaDoFelg_", StringComparison.OrdinalIgnoreCase) ||
-                                !seen.Add(id))
+                                wheelMaterialSnapshotIds.Contains(id))
                                 continue;
                             Material[] materials = renderer.sharedMaterials;
                             var snapshot = new WheelBoltMaterialSnapshot {
@@ -486,6 +496,7 @@ namespace Cms21GameplayPlus
                                 }
                             }
                             wheelMaterialSnapshots.Add(snapshot);
+                            wheelMaterialSnapshotIds.Add(id);
                         }
                     }
                 } catch (Exception exception) {
@@ -494,9 +505,11 @@ namespace Cms21GameplayPlus
                 }
             }
 
-            private static void RestoreWheelMaterialSnapshots()
+            internal static void RestoreWheelMaterialSnapshots()
             {
-                foreach (WheelBoltMaterialSnapshot snapshot in wheelMaterialSnapshots) {
+                for (int snapshotIndex = wheelMaterialSnapshots.Count - 1;
+                    snapshotIndex >= 0; snapshotIndex--) {
+                    WheelBoltMaterialSnapshot snapshot = wheelMaterialSnapshots[snapshotIndex];
                     if (!IsValidUnityObject(snapshot.Renderer))
                         continue;
                     try {
@@ -521,6 +534,7 @@ namespace Cms21GameplayPlus
                     }
                 }
                 wheelMaterialSnapshots.Clear();
+                wheelMaterialSnapshotIds.Clear();
             }
 
             private static void CaptureFreeViewEntryPartVisuals(
@@ -920,6 +934,7 @@ namespace Cms21GameplayPlus
 
             private static void EndSession()
             {
+                SaveInspectionUserData();
                 ClearFreeViewPartInspector();
                 lastTickFrame = -1;
                 ResetProximity();

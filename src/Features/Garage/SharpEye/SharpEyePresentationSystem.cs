@@ -14,11 +14,13 @@ namespace Cms21GameplayPlus
                 InspectionTargetState targetState, int skillLevel)
             {
                 if (skillLevel <= 0) {
+                    HideNativeBodyConditionInspector();
                     ShowUnavailableSkill();
                     return;
                 }
 
                 if (IsValidUnityObject(hover.System)) {
+                    HideNativeBodyConditionInspector();
                     SetMouseOverDescription(GetLocalizedSystemName(
                         hover.System));
                     SetInspectionIndicator(hover.System,
@@ -27,6 +29,13 @@ namespace Cms21GameplayPlus
                 }
 
                 if (hover.IsBody && IsValidUnityObject(hover.Loader)) {
+                    BodyPartSlot slot = hover.BodySlot;
+                    if (slot == null && IsValidUnityObject(hover.Body))
+                        slot = GetBodySlotForTarget(hover.Loader, hover.Body);
+                    if (slot != null && !IsBodyPartUnmounted(slot))
+                        ShowNativeBodyConditionInspector(hover.Loader, slot, false);
+                    else
+                        HideNativeBodyConditionInspector();
                     SetMouseOverDescription(hover.BodySlot != null &&
                         !string.IsNullOrEmpty(hover.BodySlot.Id) ?
                             GetPartDisplayName(hover.BodySlot.Id) :
@@ -37,6 +46,7 @@ namespace Cms21GameplayPlus
                     return;
                 }
 
+                HideNativeBodyConditionInspector();
                 ClearSystemIndicator();
                 ClearMouseOverDescription();
             }
@@ -44,6 +54,7 @@ namespace Cms21GameplayPlus
             internal static void UpdateFreeView(InspectionHoverState hover,
                 InspectionTargetState targetState, int skillLevel)
             {
+                HideNativeBodyConditionInspector();
                 if (!IsValidUnityObject(hover.Current)) {
                     ClearSystemIndicator();
                     ClearMouseOverDescription();
@@ -60,10 +71,7 @@ namespace Cms21GameplayPlus
                 if (IsValidUnityObject(hover.System)) {
                     SetMouseOverDescription(GetLocalizedSystemName(
                         hover.System));
-                    SetInspectionIndicator(hover.System,
-                        targetState.Examined,
-                        System.Math.Max(0, targetState.Available -
-                            targetState.Examined));
+                    SetInspectionIndicator(hover.System, skillLevel);
                     return;
                 }
                 ClearSystemIndicator();
@@ -79,6 +87,7 @@ namespace Cms21GameplayPlus
 
             internal static void Clear()
             {
+                HideNativeBodyConditionInspector();
                 ClearSystemIndicator(true);
                 ClearMouseOverDescription(null, true);
             }

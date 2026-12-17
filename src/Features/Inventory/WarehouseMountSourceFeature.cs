@@ -11,12 +11,16 @@ using Il2Cpp;
 using Il2CppCMS.Containers;
 using Il2CppCMS.Helpers;
 using Il2CppCMS.SceneLoaders;
+using Il2CppCMS.UI;
+using Il2CppCMS.UI.Logic;
 using Il2CppCMS.UI.Windows;
 #else
 using CMS;
 using CMS.Containers;
 using CMS.Helpers;
 using CMS.SceneLoaders;
+using CMS.UI;
+using CMS.UI.Logic;
 using CMS.UI.Windows;
 #endif
 
@@ -637,6 +641,13 @@ namespace Cms21GameplayPlus
                 if (!EnsureCacheAvailable())
                     return;
 
+                if (subgroup == WarehouseMountSubgroup.General) {
+                    result = CopyResult(result);
+                    AppendExactWarehouseItemMatches(result, query);
+                    TrackWarehouseItemResults(result);
+                    return;
+                }
+
                 Inventory inventory = Singleton<Inventory>.Instance;
                 Il2CppSystem.Collections.Generic.List<Item> combinedItems =
                     new Il2CppSystem.Collections.Generic.List<Item>(
@@ -758,6 +769,13 @@ namespace Cms21GameplayPlus
                 if (string.Equals(item.ID, query,
                         StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(item.NormalID, query,
+                        StringComparison.OrdinalIgnoreCase)) {
+                    result.Add(item);
+                    continue;
+                }
+
+                string normalId = item.GetNormalID();
+                if (string.Equals(normalId, query,
                         StringComparison.OrdinalIgnoreCase))
                     result.Add(item);
             }
@@ -1370,7 +1388,7 @@ namespace Cms21GameplayPlus
     internal static class WarehouseMountBaseItemFallbackPatch
     {
         [HarmonyPostfix]
-        private static void Postfix(long __1, ref BaseItem __result)
+        private static void Postfix(string __0, long __1, ref BaseItem __result)
         {
             if (__result == null)
                 __result = WarehouseMountSourceFeature

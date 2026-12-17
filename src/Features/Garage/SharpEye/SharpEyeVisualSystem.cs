@@ -81,17 +81,16 @@ namespace Cms21GameplayPlus
                     SystemWheelPartsCache.Clear();
                     SystemPartsCache.Clear();
                     LoaderPartInstanceIds.Clear();
-                    SystemPassStates.Clear();
                     BodyPartsCache.Clear();
                     BodyHighlightTargetsCache.Clear();
                     BodySelectionSurfacesCache.Clear();
-                    BodyPassStates.Clear();
                     InspectionSystemsCache.Clear();
                     SystemNameCache.Clear();
                 } else if (inspectionSystemsOverlayActive) {
                     Exit();
                 }
 
+                NativeInspectionModeReplacement.CaptureWheelMaterialSnapshots(loader);
                 if (bodyView)
                     ShowInspectionBodyOverlay(loader);
                 else
@@ -179,16 +178,11 @@ namespace Cms21GameplayPlus
                     if (!IsValidUnityObject(system))
                         continue;
 
-                    SystemPassState state = GetSystemPassState(system);
                     for (int index = 0; index < parts.Count; index++) {
                         PartScript part = parts[index];
                         if (!IsValidUnityObject(part))
                             continue;
-                        int partInstanceId;
-                        bool examined = TryGetInstanceId(part,
-                            out partInstanceId) && state != null &&
-                            state.ExaminedPartInstanceIds.Contains(
-                                partInstanceId);
+                        bool examined = part.IsExamined;
                         string partId = SafePartId(part);
                         if (IsDependentVisualPart(system, partId)) {
                             if (IsReservoirCapPartId(partId)) {
@@ -385,10 +379,6 @@ namespace Cms21GameplayPlus
                 if (string.IsNullOrEmpty(anchorPartId))
                     return false;
 
-                SystemPassState state = GetSystemPassState(system);
-                if (state == null)
-                    return false;
-
                 List<PartScript> parts = GetSystemParts(system);
                 for (int index = 0; index < parts.Count; index++) {
                     PartScript anchor = parts[index];
@@ -396,19 +386,16 @@ namespace Cms21GameplayPlus
                             anchor) || !string.Equals(SafePartId(anchor),
                             anchorPartId, StringComparison.OrdinalIgnoreCase))
                         continue;
-                    int anchorInstanceId;
-                    if (TryGetInstanceId(anchor, out anchorInstanceId) &&
-                        state.ExaminedPartInstanceIds.Contains(
-                            anchorInstanceId))
+                    if (anchor.IsExamined)
                         return true;
                 }
 
                 List<string> specification = GetSystemSpecificationPartIds(
                     system);
-                for (int slot = 0; slot < specification.Count; slot++) {
-                    if (string.Equals(specification[slot], anchorPartId,
+                foreach (var missing in GetMissingSpecificationParts(system, specification)) {
+                    if (string.Equals(specification[missing.Key], anchorPartId,
                             StringComparison.OrdinalIgnoreCase) &&
-                        state.ExaminedMissingSlots.Contains(slot))
+                        IsMissingPartExamined(system, missing.Key, missing.Value))
                         return true;
                 }
                 return false;

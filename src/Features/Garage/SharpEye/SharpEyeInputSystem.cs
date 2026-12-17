@@ -109,7 +109,7 @@ namespace Cms21GameplayPlus
 
                 CarLoader loader = IsValidUnityObject(hover.Loader) ?
                     hover.Loader : ResolveInspectionLoader(raycast);
-                UpdateShoppingListInput(loader, true);
+                UpdateShoppingListInput(loader);
                 return UpdateExamineInput(hover, targetState, true);
             }
 
@@ -119,7 +119,7 @@ namespace Cms21GameplayPlus
                 examineHeld = Input.GetMouseButton(0);
                 if (skillLevel > 0 && Input.GetKeyDown(KeyCode.T))
                     InspectionUiSystem.ToggleSystemTable();
-                UpdateShoppingListInput(hover.Loader, false);
+                UpdateShoppingListInput(hover.Loader);
                 if (skillLevel <= 0) {
                     CancelActiveExamineHold();
                     return false;
@@ -145,6 +145,7 @@ namespace Cms21GameplayPlus
                     return false;
                 }
                 if (!IsValidUnityObject(activeExamineHover.Current)) {
+                    InspectionProcessSystem.CancelExamineHold();
                     if (!IsValidUnityObject(hover.Current))
                         return false;
                     activeExamineHover = hover;
@@ -159,8 +160,7 @@ namespace Cms21GameplayPlus
                         InspectionProcessSystem.GetFreeViewTargetState(
                             activeExamineHover, GetInspectionSkillLevel()));
                 if (!heldState.CanExamine) {
-                    InspectionProcessSystem.CancelExamineHold(
-                        activeExamineHover);
+                    InspectionProcessSystem.CancelExamineHold();
                     return false;
                 }
 
@@ -174,15 +174,12 @@ namespace Cms21GameplayPlus
 
             private static void CancelActiveExamineHold()
             {
-                if (IsValidUnityObject(activeExamineHover.Current))
-                    InspectionProcessSystem.CancelExamineHold(
-                        activeExamineHover);
+                InspectionProcessSystem.CancelExamineHold();
                 activeExamineHover = new InspectionHoverState();
                 isFirstExamineStep = false;
             }
 
-            private static void UpdateShoppingListInput(CarLoader loader,
-                bool includeMissingParts)
+            private static void UpdateShoppingListInput(CarLoader loader)
             {
                 if (examineHeld) {
                     ResetShoppingListHoldState();
@@ -219,8 +216,7 @@ namespace Cms21GameplayPlus
                         return;
                     inspectionAllAddHoldProgress = 0f;
                     inspectionAllAddTriggered = true;
-                    QueueExaminedShoppingList(loader, false,
-                        includeMissingParts);
+                    QueueExaminedShoppingList(loader, false);
                     return;
                 }
 
@@ -232,8 +228,7 @@ namespace Cms21GameplayPlus
                     return;
                 inspectionProblematicAddHoldProgress = 0f;
                 inspectionProblematicAddTriggered = true;
-                QueueExaminedShoppingList(loader, true,
-                    includeMissingParts);
+                QueueExaminedShoppingList(loader, true);
             }
         }
     }

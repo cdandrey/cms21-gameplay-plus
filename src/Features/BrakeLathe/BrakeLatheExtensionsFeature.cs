@@ -170,7 +170,7 @@ namespace Cms21GameplayPlus
                 entries[index].IsLocked = true;
                 latheSelectionEntries.Add(entries[index].Pointer);
             }
-            RepairSkillsFeature.MarkLockedRepairItems(entries);
+            RepairSkillsFeature.MarkLockedRepairItems(entries, RepairStation.Lathe);
         }
 
         [HarmonyPatch(typeof(Inventory), nameof(Inventory.GetItemsForBrakeLathe))]
@@ -185,24 +185,21 @@ namespace Cms21GameplayPlus
                 return;
 
             GameInventory gameInventory = Singleton<GameInventory>.Instance;
+            float threshold = RepairabilityManager.GetMinimumRepairCondition();
             var existing = new HashSet<long>();
             for (int index = __result.Count - 1; index >= 0; index--) {
                 BaseItem baseItem = __result[index];
                 Item item = baseItem != null ? baseItem.TryCast<Item>() : null;
-                if (item == null || RepairabilityManager.GetRepairStation(
-                        item.ID) != RepairStation.Lathe || !existing.Add(item.UID)) {
+                if (!RepairabilityManager.IsRepairCandidate(item, RepairStation.Lathe,
+                        gameInventory, threshold) || !existing.Add(item.UID)) {
                     __result.RemoveAt(index);
                     continue;
                 }
             }
 
-            float threshold = RepairabilityManager.GetMinimumRepairCondition();
             foreach (Item item in __instance.items) {
-                if (item == null || RepairabilityManager.GetRepairStation(
-                        item.ID) != RepairStation.Lathe ||
-                    !RepairabilityManager.HasRepairGroup(gameInventory, item.ID) ||
-                    item.Condition < threshold ||
-                    item.Condition >= 1f || !existing.Add(item.UID))
+                if (!RepairabilityManager.IsRepairCandidate(item, RepairStation.Lathe,
+                        gameInventory, threshold) || !existing.Add(item.UID))
                     continue;
 
                 __result.Add(item);
@@ -396,17 +393,10 @@ namespace Cms21GameplayPlus
         public static bool SetItemPrefix(Item __0)
         {
             if (!GlobalState.IsGarageSceneActive || __0 == null ||
-                !RepairSkillsFeature.IsEnabled || !RepairabilityManager.RepairStationRoutingActive ||
-                RepairabilityManager.GetRepairStation(__0.ID) != RepairStation.Lathe)
+                !RepairabilityManager.RepairStationRoutingActive)
                 return true;
 
-            if (RepairSkillsFeature.TryGetCurrentRepairCapability(out int level, out int skills) &&
-                RepairabilityManager.AreRepairRequirementsSatisfied(
-                    RepairabilityManager.GetRepairRequirementsMask(__0.ID, Singleton<GameInventory>.Instance),
-                    level, skills, RepairabilityManager.GetAvailableEquipmentMask()))
-                return true;
-
-            return false;
+            return RepairabilityManager.CanRepairAtStation(__0, RepairStation.Lathe);
         }
 
         [HarmonyPatch(typeof(BrakeLatheLogic), nameof(BrakeLatheLogic.SetItem),
